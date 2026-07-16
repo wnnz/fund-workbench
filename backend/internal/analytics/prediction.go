@@ -95,6 +95,7 @@ func Predict20Day(points []domain.NavPoint, today time.Time) domain.ModelResult 
 	result.AUC = &auc
 	result.Brier = &brier
 	result.BaselineBrier = &baseline
+	result.Calibration = calibrationBuckets(labels, predictions)
 	forward := make([]float64, 0, len(training))
 	for _, row := range training {
 		forward = append(forward, row.Forward)
@@ -117,6 +118,8 @@ func Predict20Day(points []domain.NavPoint, today time.Time) domain.ModelResult 
 	result.FeatureContributions = model.contributions(current.X)
 	return result
 }
+
+func calibrationBuckets(labels []int,predictions []float64)[]domain.CalibrationBucket{result:=[]domain.CalibrationBucket{};for bucket:=0;bucket<5;bucket++{from,to:=float64(bucket)/5,float64(bucket+1)/5;sumPrediction,sumObserved,count:=0.0,0.0,0;for i,prediction:=range predictions{if prediction>=from&&(prediction<to||bucket==4&&prediction<=to){sumPrediction+=prediction;sumObserved+=float64(labels[i]);count++}};if count>0{result=append(result,domain.CalibrationBucket{From:from,To:to,Predicted:sumPrediction/float64(count),Observed:sumObserved/float64(count),Count:count})}};return result}
 
 func buildFeatures(obs []Observation) []featureRow {
 	result := make([]featureRow, 0, len(obs))

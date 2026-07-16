@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
-import { BarChart3, Database, GitCompareArrows, LogOut, Search, Star, Users } from '@lucide/vue'
+import { BarChart3, Bell, BriefcaseBusiness, Database, FileText, GitCompareArrows, LogOut, Search, Star, Users } from '@lucide/vue'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
@@ -10,6 +10,9 @@ const mainNav = [
   { to: '/discover', label: '发现基金', icon: Search },
   { to: '/watchlist', label: '我的自选', icon: Star },
   { to: '/compare', label: '基金对比', icon: GitCompareArrows },
+  { to: '/alerts', label: '研究提醒', icon: Bell },
+  { to: '/portfolio', label: '模拟组合', icon: BriefcaseBusiness },
+  { to: '/reports', label: '研究报告', icon: FileText },
 ]
 const adminNav = [
   { to: '/admin/data', label: '数据状态', icon: Database },

@@ -1,29 +1,26 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { Search, Star } from '@lucide/vue'
-import { del, get } from '@/api/client'
-import FundTable from '@/components/FundTable.vue'
+import { onMounted, reactive, ref } from 'vue'
+import { Download, Edit3, Save, Search, Star, Trash2, X } from '@lucide/vue'
+import { del, get, put } from '@/api/client'
 import type { Fund, FundPage } from '@/types'
+import { percent, returnClass } from '@/utils/format'
 
-const page = ref<FundPage>({ items: [], total: 0, page: 1, pageSize: 100 })
-const loading = ref(true)
-const error = ref('')
+const page=ref<FundPage>({items:[],total:0,page:1,pageSize:100});const loading=ref(true);const error=ref('');const editing=ref<Fund|null>(null)
+const form=reactive({groupName:'重点观察',tags:'',rating:0,researchStatus:'watching',note:''})
 async function load(){loading.value=true;try{page.value=(await get<FundPage>('/api/me/watchlist')).data}catch{error.value='自选列表加载失败'}finally{loading.value=false}}
-async function remove(fund:Fund){await del(`/api/me/watchlist/${fund.code}`);page.value.items=page.value.items.filter((item)=>item.code!==fund.code);page.value.total--}
+function edit(fund:Fund){editing.value=fund;Object.assign(form,{groupName:fund.watchlist?.groupName||'重点观察',tags:(fund.watchlist?.tags||[]).join('，'),rating:fund.watchlist?.rating||0,researchStatus:fund.watchlist?.researchStatus||'watching',note:fund.watchlist?.note||''})}
+async function save(){if(!editing.value)return;const payload={alipayConfirmed:Boolean(editing.value.watchlist?.alipayConfirmedAt),groupName:form.groupName,tags:form.tags.split(/[，,]/).map(v=>v.trim()).filter(Boolean),rating:Number(form.rating)||0,researchStatus:form.researchStatus,note:form.note};await put(`/api/me/watchlist/${editing.value.code}`,payload);editing.value.watchlist={...editing.value.watchlist,...payload};editing.value=null}
+async function remove(fund:Fund){await del(`/api/me/watchlist/${fund.code}`);page.value.items=page.value.items.filter(item=>item.code!==fund.code);page.value.total--}
 onMounted(load)
 </script>
 
-<template>
-  <div class="page">
-    <header class="page-header"><div><h1>我的支付宝自选</h1><p>这里的可买状态来自你的确认，不代表支付宝实时销售状态。</p></div><div class="header-actions"><RouterLink class="button" to="/discover"><Search :size="16" />继续找基金</RouterLink></div></header>
-    <div class="watch-summary"><Star :size="19" aria-hidden="true" /><strong>{{ page.total }}</strong><span>只已确认或关注的基金</span></div>
-    <div v-if="error" class="error-banner">{{ error }}</div>
-    <FundTable :items="page.items" :loading="loading" removable @remove="remove" @add="() => {}" />
-  </div>
-</template>
+<template><div class="page">
+  <header class="page-header"><div><h1>我的基金研究</h1><p>用分组、标签、评级和笔记管理研究进度。</p></div><div class="header-actions"><a class="button" href="/api/me/reports/watchlist.csv"><Download :size="16" />导出 CSV</a><RouterLink class="button" to="/discover"><Search :size="16" />继续找基金</RouterLink></div></header>
+  <div class="watch-summary"><Star :size="19"/><strong>{{page.total}}</strong><span>只研究中的基金</span></div><div v-if="error" class="error-banner">{{error}}</div>
+  <div v-if="loading" class="empty-state"><span class="spinner"/>正在读取自选</div>
+  <table v-else-if="page.items.length" class="data-table"><thead><tr><th>基金</th><th>分组 / 标签</th><th>状态</th><th>评级</th><th>近1年</th><th>备注</th><th>操作</th></tr></thead><tbody><tr v-for="fund in page.items" :key="fund.code"><td><RouterLink class="fund-name" :to="`/funds/${fund.code}`"><strong>{{fund.name}}</strong><small>{{fund.code}}</small></RouterLink></td><td><strong>{{fund.watchlist?.groupName||'重点观察'}}</strong><small class="tags">{{fund.watchlist?.tags?.join(' · ')||'暂无标签'}}</small></td><td>{{({watching:'观察中',researching:'研究中',holding:'已持有',excluded:'已排除'} as Record<string,string>)[fund.watchlist?.researchStatus||'watching']}}</td><td class="rating">{{'★'.repeat(fund.watchlist?.rating||0)}}{{'☆'.repeat(5-(fund.watchlist?.rating||0))}}</td><td :class="returnClass(fund.ranking?.return1y)">{{percent(fund.ranking?.return1y)}}</td><td class="note-cell">{{fund.watchlist?.note||'—'}}</td><td><div class="table-actions"><button class="icon-button" type="button" aria-label="编辑研究信息" @click="edit(fund)"><Edit3 :size="16"/></button><button class="icon-button danger" type="button" aria-label="移出自选" @click="remove(fund)"><Trash2 :size="16"/></button></div></td></tr></tbody></table>
+  <div v-else class="empty-state">还没有研究中的基金</div>
+  <div v-if="editing" class="modal-backdrop"><form class="editor-card" @submit.prevent="save"><div class="section-header"><div><h2>编辑研究信息</h2><span class="source-line">{{editing.name}} · {{editing.code}}</span></div><button class="icon-button" type="button" aria-label="关闭" @click="editing=null"><X :size="18"/></button></div><div class="editor-grid"><div class="field"><label>分组</label><input v-model="form.groupName" class="text-input"/></div><div class="field"><label>研究状态</label><select v-model="form.researchStatus" class="select-input"><option value="watching">观察中</option><option value="researching">研究中</option><option value="holding">已持有</option><option value="excluded">已排除</option></select></div><div class="field"><label>标签（逗号分隔）</label><input v-model="form.tags" class="text-input"/></div><div class="field"><label>个人评级</label><select v-model="form.rating" class="select-input"><option v-for="n in 6" :key="n-1" :value="n-1">{{n-1}} 星</option></select></div><div class="field full"><label>研究笔记</label><textarea v-model="form.note" class="text-input note-input" maxlength="500"/></div></div><div class="form-actions"><button class="button" type="button" @click="editing=null">取消</button><button class="button primary" type="submit"><Save :size="16"/>保存</button></div></form></div>
+</div></template>
 
-<style scoped>
-.watch-summary { display: flex; align-items: baseline; gap: 8px; padding: 14px 2px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); color: var(--text-muted); }
-.watch-summary svg { color: var(--warning); align-self: center; }
-.watch-summary strong { font-size: 24px; color: var(--text); }
-</style>
+<style scoped>.watch-summary{display:flex;align-items:baseline;gap:8px;padding:14px 2px;border-block:1px solid var(--border);color:var(--text-muted)}.watch-summary svg{color:var(--warning);align-self:center}.watch-summary strong{font-size:24px;color:var(--text)}.tags{display:block;margin-top:4px;color:var(--text-muted)}.rating{color:#b67819;white-space:nowrap}.note-cell{max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.table-actions{display:flex}.danger:hover{color:var(--positive)}.modal-backdrop{position:fixed;inset:0;background:#16201c66;display:grid;place-items:center;z-index:20;padding:20px}.editor-card{width:min(680px,100%);background:var(--surface);padding:22px;border-radius:8px;box-shadow:0 24px 70px #0003}.editor-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.full{grid-column:1/-1}.note-input{min-height:110px;resize:vertical}.form-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}@media(max-width:650px){.editor-grid{grid-template-columns:1fr}.full{grid-column:auto}}</style>

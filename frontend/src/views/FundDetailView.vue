@@ -5,7 +5,7 @@ import { useRoute } from 'vue-router'
 import { ApiError, get, post, put } from '@/api/client'
 import ModelPanel from '@/components/ModelPanel.vue'
 import NavChart from '@/components/NavChart.vue'
-import type { AnalysisPayload, Fund, HoldingsPayload, NavPoint, SyncJob } from '@/types'
+import type { AnalysisPayload, Fund, FundInsights, HoldingsPayload, NavPoint, SyncJob } from '@/types'
 import { amount, date, decimal, percent, returnClass } from '@/utils/format'
 
 const route = useRoute()
@@ -14,6 +14,7 @@ const fund = ref<Fund | null>(null)
 const nav = ref<NavPoint[]>([])
 const analysis = ref<AnalysisPayload>({})
 const holdings = ref<HoldingsPayload>({ holdings: [], industries: [] })
+const insights = ref<FundInsights>({ holdingChanges: { periods: [], changes: [] }, modelHistory: [] })
 const loading = ref(true)
 const refreshing = ref(false)
 const error = ref('')
@@ -21,10 +22,10 @@ const error = ref('')
 async function load() {
   loading.value = true; error.value = ''
   try {
-    const [fundResponse, navResponse, analysisResponse, holdingsResponse] = await Promise.all([
-      get<Fund>(`/api/funds/${code.value}`), get<NavPoint[]>(`/api/funds/${code.value}/nav`), get<AnalysisPayload>(`/api/funds/${code.value}/analysis`), get<HoldingsPayload>(`/api/funds/${code.value}/holdings`),
+    const [fundResponse, navResponse, analysisResponse, holdingsResponse, insightsResponse] = await Promise.all([
+      get<Fund>(`/api/funds/${code.value}`), get<NavPoint[]>(`/api/funds/${code.value}/nav`), get<AnalysisPayload>(`/api/funds/${code.value}/analysis`), get<HoldingsPayload>(`/api/funds/${code.value}/holdings`), get<FundInsights>(`/api/funds/${code.value}/insights`),
     ])
-    fund.value = fundResponse.data; nav.value = navResponse.data ?? []; analysis.value = analysisResponse.data ?? {}; holdings.value = holdingsResponse.data ?? { holdings: [], industries: [] }
+    fund.value = fundResponse.data; nav.value = navResponse.data ?? []; analysis.value = analysisResponse.data ?? {}; holdings.value = holdingsResponse.data ?? { holdings: [], industries: [] }; insights.value = insightsResponse.data
   } catch (reason) { error.value = reason instanceof ApiError ? reason.message : '基金详情加载失败' }
   finally { loading.value = false }
 }
@@ -85,6 +86,15 @@ const metrics = computed(() => analysis.value.analysis?.metrics)
         <NavChart v-if="nav.length" :points="nav" :name="fund.name" />
         <div v-else class="empty-state">暂无净值数据，点击“刷新分析”获取。</div>
       </section>
+      <section v-if="metrics" class="section"><div class="section-header"><div><h2>滚动收益与回撤周期</h2><span class="source-line">滚动1年收益用于观察不同买入时点的历史体验。</span></div></div><div class="metric-strip compact-metrics"><div class="metric"><label>滚动1年最差</label><strong>{{percent(metrics.rolling1yMin)}}</strong></div><div class="metric"><label>滚动1年中位</label><strong>{{percent(metrics.rolling1yMedian)}}</strong></div><div class="metric"><label>滚动1年最好</label><strong>{{percent(metrics.rolling1yMax)}}</strong></div><div class="metric"><label>当前回撤</label><strong>{{percent(metrics.currentDrawdown)}}</strong></div><div class="metric"><label>最长回撤周期</label><strong>{{metrics.longestDrawdownDays||0}} 天</strong></div><div class="metric"><label>90日正收益比例</label><strong>{{percent(metrics.positive90dRatio)}}</strong></div></div></section>
+      <section class="section" v-if="insights.holdingChanges.changes.length">
+        <div class="section-header"><div><h2>持仓变化</h2><span class="source-line">{{ insights.holdingChanges.periods.join(' → ') }}</span></div></div>
+        <table class="data-table"><thead><tr><th>证券</th><th>变化</th><th>上期占比</th><th>本期占比</th><th>变动</th></tr></thead><tbody><tr v-for="item in insights.holdingChanges.changes.slice(0,15)" :key="item.code"><td><strong>{{item.name}}</strong><br><small class="muted">{{item.code}}</small></td><td><span class="change-badge" :class="item.status">{{({new:'新进',exited:'退出',increased:'增持',decreased:'减持',unchanged:'持平'} as Record<string,string>)[item.status]}}</span></td><td>{{percent(item.previousWeight)}}</td><td>{{percent(item.weight)}}</td><td :class="returnClass(item.delta)">{{percent(item.delta)}}</td></tr></tbody></table>
+      </section>
+      <section class="section" v-if="insights.modelHistory.length">
+        <div class="section-header"><div><h2>模型历史与可信度</h2><span class="source-line">保留每次刷新后的验证结果，用于观察模型衰减。</span></div></div>
+        <table class="data-table"><thead><tr><th>训练截止</th><th>状态</th><th>上涨概率</th><th>实际20日</th><th>AUC</th><th>Brier / 基线</th><th>样本数</th></tr></thead><tbody><tr v-for="(item,index) in insights.modelHistory.slice(0,12)" :key="`${item.trainedThrough}-${index}`"><td>{{date(item.trainedThrough)}}</td><td>{{item.status}}</td><td>{{percent(item.probabilityUp)}}</td><td>{{item.realizedReturn===undefined?'待验证':percent(item.realizedReturn)}}</td><td>{{decimal(item.auc,3)}}</td><td>{{decimal(item.brier,3)}} / {{decimal(item.baselineBrier,3)}}</td><td>{{item.sampleCount}}</td></tr></tbody></table>
+      </section>
 
       <section class="section section-grid">
         <div>
@@ -139,5 +149,7 @@ const metrics = computed(() => analysis.value.analysis?.metrics)
 .industry-row > div { height: 7px; background: #e3e7e3; }
 .industry-row i { display: block; height: 100%; background: var(--series-third); }
 .industry-row strong { text-align: right; font-variant-numeric: tabular-nums; }
+.change-badge{display:inline-block;padding:3px 7px;border-radius:10px;background:var(--surface-muted);font-size:12px}.change-badge.new,.change-badge.increased{color:var(--positive);background:#fff1ef}.change-badge.exited,.change-badge.decreased{color:var(--primary);background:var(--primary-soft)}
+.compact-metrics{border:1px solid var(--border)}
 @media (max-width: 700px) { .industry-row { grid-template-columns: 110px minmax(80px,1fr) 58px; } }
 </style>

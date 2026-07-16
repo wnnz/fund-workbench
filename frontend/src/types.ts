@@ -48,6 +48,11 @@ export interface Metrics {
   sortino?: number
   calmar?: number
   positive90dRatio?: number
+  currentDrawdown?: number
+  longestDrawdownDays?: number
+  rolling1yMin?: number
+  rolling1yMedian?: number
+  rolling1yMax?: number
   observationCount: number
   firstDate?: string
   lastDate?: string
@@ -91,6 +96,7 @@ export interface Holding { reportPeriod: string; securityCode: string; securityN
 export interface IndustryAllocation { asOf: string; industry: string; weight?: number; marketValue?: number; source: string }
 
 export interface FeatureContribution { feature: string; label: string; contribution: number }
+export interface CalibrationBucket { from:number;to:number;predicted:number;observed:number;count:number }
 export interface ModelResult {
   status: string
   reason?: string
@@ -104,6 +110,9 @@ export interface ModelResult {
   returnP50?: number
   returnP90?: number
   featureContributions: FeatureContribution[]
+  calibration?: CalibrationBucket[]
+  realizedReturn?: number
+  realizedUp?: boolean
   modelVersion: string
 }
 
@@ -128,8 +137,9 @@ export interface AlertRule { id: string; fundCode?: string; fundName?: string; n
 export interface HoldingChange { code: string; name: string; status: string; weight?: number; previousWeight?: number; delta: number }
 export interface FundInsights { holdingChanges: { periods: string[]; changes: HoldingChange[] }; modelHistory: ModelResult[] }
 export interface HoldingsOverlap { left: string; right: string; commonCount: number; unionCount: number; weightOverlap: number }
+export interface BenchmarkStats { beta?: number; alpha?: number; correlation?: number; trackingError?: number; informationRatio?: number; upCapture?: number; downCapture?: number; observationCount: number }
 export interface DataQuality { fundCount: number; staleFunds: number; missingProfile: number; analyzedFunds: number; holdingFunds: number; failedJobs: number; sources: { source: string; count: number; latest?: string }[] }
 export interface Portfolio { id: string; name: string; description: string; benchmarkCode?: string; createdAt: string }
 export interface PortfolioTransaction { id: string; portfolioId: string; fundCode: string; fundName: string; transactionType: string; transactionDate: string; units: number; amount: number; fee: number; note?: string }
-export interface PortfolioPosition { fundCode: string; fundName: string; units: number; cost: number; nav: number; marketValue: number; profit: number }
-export interface PortfolioDetail { portfolio: Portfolio; transactions: PortfolioTransaction[]; positions: PortfolioPosition[]; summary: { netInvested: number; marketValue: number; profit: number; return: number } }
+export interface PortfolioPosition { fundCode: string; fundName: string; category: string; units: number; cost: number; nav: number; marketValue: number; profit: number; weight: number; volatility?: number; riskContribution?: number }
+export interface PortfolioDetail { portfolio: Portfolio; transactions: PortfolioTransaction[]; positions: PortfolioPosition[]; categoryAllocation: {category:string;value:number;weight:number}[]; correlations:{left:string;right:string;correlation?:number}[]; summary: { netInvested: number; marketValue: number; profit: number; return: number; xirr?:number; concentration:number } }

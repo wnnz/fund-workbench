@@ -109,6 +109,9 @@ func (s *Server) getAnalysis(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"status": "not_analyzed"}, &meta{Source: fund.Source, Coverage: "none", ModelStatus: "not_analyzed"})
 		return
 	}
+	if points, navErr := s.store.GetNav(r.Context(), fund.ID, nil); navErr == nil && len(points) > 1 {
+		analysis.Metrics = analytics.CalculateMetrics(points)
+	}
 	writeJSON(w, 200, map[string]any{"analysis": analysis, "model": model}, &meta{Source: analysis.Source, DataAsOf: analysis.AsOf.Format("2006-01-02"), Freshness: freshness(&analysis.AsOf), Coverage: analysis.Coverage, ModelStatus: model.Status})
 }
 func (s *Server) refreshFund(w http.ResponseWriter, r *http.Request) {
@@ -137,6 +140,30 @@ func (s *Server) compare(w http.ResponseWriter, r *http.Request) {
 		items = append(items, map[string]any{"fund": fund, "nav": points, "analysis": analysis})
 	}
 	writeJSON(w, 200, items, &meta{Source: "cached", Coverage: "comparison"})
+}
+func (s *Server) benchmarkStats(w http.ResponseWriter, r *http.Request) {
+	codes := cleanCodes(r.URL.Query().Get("codes"))
+	benchmarkCode := strings.TrimSpace(r.URL.Query().Get("benchmark"))
+	if len(codes) < 1 || benchmarkCode == "" {
+		writeError(w, 400, "invalid_codes", "请选择比较基金和基准")
+		return
+	}
+	benchmark, err := s.store.GetFund(r.Context(), currentUser(r).ID, benchmarkCode)
+	if err != nil {
+		mapStoreError(w, err)
+		return
+	}
+	benchmarkPoints, _ := s.store.GetNav(r.Context(), benchmark.ID, nil)
+	result := map[string]analytics.BenchmarkStats{}
+	for _, code := range codes {
+		fund, err := s.store.GetFund(r.Context(), currentUser(r).ID, code)
+		if err != nil {
+			continue
+		}
+		points, _ := s.store.GetNav(r.Context(), fund.ID, nil)
+		result[code] = analytics.CompareBenchmark(points, benchmarkPoints)
+	}
+	writeJSON(w, 200, result, &meta{Source: "cached", Coverage: "benchmark_analysis"})
 }
 func formatTime(value *time.Time) string {
 	if value == nil {

@@ -10,6 +10,7 @@ import (
 	"sort"
 	"time"
 
+	"fundanalysis/backend/internal/analytics"
 	"fundanalysis/backend/internal/domain"
 	"github.com/google/uuid"
 )
@@ -222,7 +223,7 @@ func (s *Store) ModelHistory(ctx context.Context, fundID int64, limit int) ([]do
 	if limit < 1 || limit > 100 {
 		limit = 30
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT trained_through,status,COALESCE(reason,''),sample_count,auc,brier,baseline_brier,probability_up,return_p10,return_p50,return_p90,feature_contributions,model_version FROM model_runs WHERE fund_id=$1 ORDER BY created_at DESC LIMIT $2`, fundID, limit)
+	rows, err := s.db.QueryContext(ctx, `SELECT trained_through,status,COALESCE(reason,''),sample_count,auc,brier,baseline_brier,probability_up,return_p10,return_p50,return_p90,feature_contributions,model_version,calibration FROM model_runs WHERE fund_id=$1 ORDER BY created_at DESC LIMIT $2`, fundID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -232,17 +233,21 @@ func (s *Store) ModelHistory(ctx context.Context, fundID int64, limit int) ([]do
 		var item domain.ModelResult
 		var trained time.Time
 		var auc, brier, base, prob, p10, p50, p90 sql.NullFloat64
-		var contributions []byte
-		if err := rows.Scan(&trained, &item.Status, &item.Reason, &item.SampleCount, &auc, &brier, &base, &prob, &p10, &p50, &p90, &contributions, &item.ModelVersion); err != nil {
+		var contributions, calibration []byte
+		if err := rows.Scan(&trained, &item.Status, &item.Reason, &item.SampleCount, &auc, &brier, &base, &prob, &p10, &p50, &p90, &contributions, &item.ModelVersion, &calibration); err != nil {
 			return nil, err
 		}
 		item.TrainedThrough = trained.Format("2006-01-02")
 		item.AUC, item.Brier, item.BaselineBrier, item.ProbabilityUp = nullFloat(auc), nullFloat(brier), nullFloat(base), nullFloat(prob)
 		item.ReturnP10, item.ReturnP50, item.ReturnP90 = nullFloat(p10), nullFloat(p50), nullFloat(p90)
 		_ = json.Unmarshal(contributions, &item.FeatureContributions)
+		_ = json.Unmarshal(calibration, &item.Calibration)
 		result = append(result, item)
 	}
-	return result, rows.Err()
+	if err:=rows.Err();err!=nil{return nil,err}
+	points,_:=s.GetNav(ctx,fundID,nil);observations:=analytics.CleanNAV(points)
+	for index:=range result{trained,err:=time.Parse("2006-01-02",result[index].TrainedThrough);if err!=nil{continue};position:=sort.Search(len(observations),func(i int)bool{return !observations[i].Date.Before(trained)});if position<len(observations)&&position+20<len(observations){value:=observations[position+20].Value/observations[position].Value-1;up:=value>0;result[index].RealizedReturn=&value;result[index].RealizedUp=&up}}
+	return result,nil
 }
 
 func (s *Store) DataQuality(ctx context.Context) (map[string]any, error) {
@@ -329,7 +334,7 @@ func (s *Store) PortfolioDetail(ctx context.Context, userID, portfolioID string)
 		}
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT pt.id,f.code,f.name,pt.transaction_type,pt.transaction_date,pt.units,pt.amount,pt.fee,pt.note,COALESCE(r.unit_nav,n.unit_nav,0)
+	rows, err := s.db.QueryContext(ctx, `SELECT pt.id,f.id,f.code,f.name,f.category,pt.transaction_type,pt.transaction_date,pt.units,pt.amount,pt.fee,pt.note,COALESCE(r.unit_nav,n.unit_nav,0)
 		FROM portfolio_transactions pt JOIN funds f ON f.id=pt.fund_id LEFT JOIN LATERAL(SELECT unit_nav FROM ranking_snapshots WHERE fund_id=f.id ORDER BY as_of DESC LIMIT 1)r ON TRUE LEFT JOIN LATERAL(SELECT unit_nav FROM fund_nav WHERE fund_id=f.id ORDER BY nav_date DESC LIMIT 1)n ON TRUE WHERE pt.portfolio_id=$1 ORDER BY transaction_date DESC`, portfolioID)
 	if err != nil {
 		return nil, err
@@ -338,17 +343,20 @@ func (s *Store) PortfolioDetail(ctx context.Context, userID, portfolioID string)
 	transactions := []domain.PortfolioTransaction{}
 	positions := map[string]map[string]any{}
 	cashFlow := 0.0
+	xirrFlows := []datedCashFlow{}
 	for rows.Next() {
 		var t domain.PortfolioTransaction
+		var fundID int64
+		var category string
 		var nav float64
-		if err := rows.Scan(&t.ID, &t.FundCode, &t.FundName, &t.TransactionType, &t.TransactionDate, &t.Units, &t.Amount, &t.Fee, &t.Note, &nav); err != nil {
+		if err := rows.Scan(&t.ID, &fundID, &t.FundCode, &t.FundName, &category, &t.TransactionType, &t.TransactionDate, &t.Units, &t.Amount, &t.Fee, &t.Note, &nav); err != nil {
 			return nil, err
 		}
 		t.PortfolioID = portfolioID
 		transactions = append(transactions, t)
 		pos := positions[t.FundCode]
 		if pos == nil {
-			pos = map[string]any{"fundCode": t.FundCode, "fundName": t.FundName, "units": 0.0, "cost": 0.0, "nav": nav}
+			pos = map[string]any{"fundId": fundID, "fundCode": t.FundCode, "fundName": t.FundName, "category": category, "units": 0.0, "cost": 0.0, "nav": nav}
 			positions[t.FundCode] = pos
 		}
 		units := pos["units"].(float64)
@@ -358,32 +366,126 @@ func (s *Store) PortfolioDetail(ctx context.Context, userID, portfolioID string)
 			units += t.Units
 			cost += t.Amount + t.Fee
 			cashFlow += t.Amount + t.Fee
+			xirrFlows = append(xirrFlows, datedCashFlow{t.TransactionDate, -(t.Amount + t.Fee)})
 		case "sell":
 			units -= t.Units
 			cost -= t.Amount - t.Fee
 			cashFlow -= t.Amount - t.Fee
+			xirrFlows = append(xirrFlows, datedCashFlow{t.TransactionDate, t.Amount - t.Fee})
 		case "dividend":
 			cashFlow -= t.Amount
+			xirrFlows = append(xirrFlows, datedCashFlow{t.TransactionDate, t.Amount})
 		case "fee":
 			cashFlow += t.Amount
+			xirrFlows = append(xirrFlows, datedCashFlow{t.TransactionDate, -t.Amount})
 		}
 		pos["units"], pos["cost"] = units, cost
 	}
 	positionList := []map[string]any{}
 	marketValue := 0.0
+	categoryValues := map[string]float64{}
 	for _, pos := range positions {
 		value := pos["units"].(float64) * pos["nav"].(float64)
 		pos["marketValue"] = value
 		pos["profit"] = value - pos["cost"].(float64)
 		marketValue += value
+		categoryValues[pos["category"].(string)] += value
+		if analysis, err := s.GetLatestAnalysis(ctx, pos["fundId"].(int64)); err == nil && analysis.Metrics.AnnualizedVolatility != nil {
+			pos["volatility"] = *analysis.Metrics.AnnualizedVolatility
+		}
 		positionList = append(positionList, pos)
 	}
-	return map[string]any{"portfolio": p, "transactions": transactions, "positions": positionList, "summary": map[string]any{"netInvested": cashFlow, "marketValue": marketValue, "profit": marketValue - cashFlow, "return": func() float64 {
+	categoryAllocation := []map[string]any{}
+	concentration := 0.0
+	riskTotal := 0.0
+	for _, pos := range positionList {
+		weight := 0.0
+		if marketValue > 0 {
+			weight = pos["marketValue"].(float64) / marketValue
+		}
+		pos["weight"] = weight
+		concentration += weight * weight
+		if vol, ok := pos["volatility"].(float64); ok {
+			risk := weight * vol
+			pos["riskContribution"] = risk
+			riskTotal += risk
+		}
+	}
+	for _, pos := range positionList {
+		if risk, ok := pos["riskContribution"].(float64); ok && riskTotal > 0 {
+			pos["riskContribution"] = risk / riskTotal
+		}
+	}
+	for category, value := range categoryValues {
+		weight := 0.0
+		if marketValue > 0 {
+			weight = value / marketValue
+		}
+		categoryAllocation = append(categoryAllocation, map[string]any{"category": category, "value": value, "weight": weight})
+	}
+	correlations := []map[string]any{}
+	for i := 0; i < len(positionList); i++ {
+		for j := i + 1; j < len(positionList); j++ {
+			left, right := positionList[i], positionList[j]
+			leftNav, _ := s.GetNav(ctx, left["fundId"].(int64), nil)
+			rightNav, _ := s.GetNav(ctx, right["fundId"].(int64), nil)
+			stats := analytics.CompareBenchmark(leftNav, rightNav)
+			correlations = append(correlations, map[string]any{"left": left["fundCode"], "right": right["fundCode"], "correlation": stats.Correlation})
+		}
+	}
+	if marketValue > 0 {
+		xirrFlows = append(xirrFlows, datedCashFlow{time.Now(), marketValue})
+	}
+	return map[string]any{"portfolio": p, "transactions": transactions, "positions": positionList, "categoryAllocation": categoryAllocation, "correlations": correlations, "summary": map[string]any{"netInvested": cashFlow, "marketValue": marketValue, "profit": marketValue - cashFlow, "xirr": calculateXIRR(xirrFlows), "concentration": concentration, "return": func() float64 {
 		if cashFlow == 0 {
 			return 0
 		}
 		return marketValue/cashFlow - 1
 	}()}}, nil
+}
+
+type datedCashFlow struct {
+	Date   time.Time
+	Amount float64
+}
+
+func calculateXIRR(flows []datedCashFlow) *float64 {
+	if len(flows) < 2 {
+		return nil
+	}
+	sort.Slice(flows, func(i, j int) bool { return flows[i].Date.Before(flows[j].Date) })
+	hasPositive, hasNegative := false, false
+	for _, flow := range flows {
+		hasPositive = hasPositive || flow.Amount > 0
+		hasNegative = hasNegative || flow.Amount < 0
+	}
+	if !hasPositive || !hasNegative {
+		return nil
+	}
+	rate := 0.1
+	for iteration := 0; iteration < 100; iteration++ {
+		value, derivative := 0.0, 0.0
+		for _, flow := range flows {
+			years := flow.Date.Sub(flows[0].Date).Hours() / 24 / 365
+			denom := math.Pow(1+rate, years)
+			value += flow.Amount / denom
+			if years > 0 {
+				derivative -= years * flow.Amount / math.Pow(1+rate, years+1)
+			}
+		}
+		if math.Abs(derivative) < 1e-12 {
+			break
+		}
+		next := rate - value/derivative
+		if next <= -0.999 || math.IsNaN(next) || math.IsInf(next, 0) {
+			break
+		}
+		if math.Abs(next-rate) < 1e-8 {
+			return &next
+		}
+		rate = next
+	}
+	return nil
 }
 
 func (s *Store) DeletePortfolio(ctx context.Context, userID, id string) error {

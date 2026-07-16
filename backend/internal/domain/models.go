@@ -102,6 +102,11 @@ type Metrics struct {
 	Sortino              *float64 `json:"sortino,omitempty"`
 	Calmar               *float64 `json:"calmar,omitempty"`
 	Positive90DRatio     *float64 `json:"positive90dRatio,omitempty"`
+	CurrentDrawdown      *float64 `json:"currentDrawdown,omitempty"`
+	LongestDrawdownDays  int      `json:"longestDrawdownDays,omitempty"`
+	Rolling1YMin         *float64 `json:"rolling1yMin,omitempty"`
+	Rolling1YMedian      *float64 `json:"rolling1yMedian,omitempty"`
+	Rolling1YMax         *float64 `json:"rolling1yMax,omitempty"`
 	ObservationCount     int      `json:"observationCount"`
 	FirstDate            string   `json:"firstDate,omitempty"`
 	LastDate             string   `json:"lastDate,omitempty"`
@@ -122,6 +127,14 @@ type FeatureContribution struct {
 	Contribution float64 `json:"contribution"`
 }
 
+type CalibrationBucket struct {
+	From      float64 `json:"from"`
+	To        float64 `json:"to"`
+	Predicted float64 `json:"predicted"`
+	Observed  float64 `json:"observed"`
+	Count     int     `json:"count"`
+}
+
 type ModelResult struct {
 	Status               string                `json:"status"`
 	Reason               string                `json:"reason,omitempty"`
@@ -135,6 +148,9 @@ type ModelResult struct {
 	ReturnP50            *float64              `json:"returnP50,omitempty"`
 	ReturnP90            *float64              `json:"returnP90,omitempty"`
 	FeatureContributions []FeatureContribution `json:"featureContributions"`
+	Calibration          []CalibrationBucket   `json:"calibration,omitempty"`
+	RealizedReturn       *float64              `json:"realizedReturn,omitempty"`
+	RealizedUp           *bool                 `json:"realizedUp,omitempty"`
 	ModelVersion         string                `json:"modelVersion"`
 }
 

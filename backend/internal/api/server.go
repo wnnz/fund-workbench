@@ -50,6 +50,7 @@ func (s *Server) Router() http.Handler {
 		protected.Get("/api/rankings", s.rankings)
 		protected.Get("/api/compare", s.compare)
 		protected.Get("/api/compare/holdings", s.holdingsOverlap)
+		protected.Get("/api/compare/benchmark", s.benchmarkStats)
 		protected.Get("/api/me/watchlist", s.watchlist)
 		protected.Put("/api/me/watchlist/{code}", s.setWatchlist)
 		protected.Delete("/api/me/watchlist/{code}", s.removeWatchlist)

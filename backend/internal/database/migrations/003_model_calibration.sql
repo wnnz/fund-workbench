@@ -1,0 +1,1 @@
+ALTER TABLE model_runs ADD COLUMN IF NOT EXISTS calibration JSONB NOT NULL DEFAULT '[]'::jsonb;

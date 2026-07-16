@@ -101,6 +101,17 @@ func CalculateMetrics(points []domain.NavPoint) domain.Metrics {
 	}
 	maxDD := maximumDrawdown(observations)
 	metrics.MaxDrawdown = &maxDD
+	currentDD, longestDays := drawdownState(observations)
+	metrics.CurrentDrawdown = &currentDD
+	metrics.LongestDrawdownDays = longestDays
+	rolling := rollingAnnualReturns(observations)
+	if len(rolling) > 0 {
+		sort.Float64s(rolling)
+		minValue, medianValue, maxValue := rolling[0], quantile(rolling, .5), rolling[len(rolling)-1]
+		metrics.Rolling1YMin = &minValue
+		metrics.Rolling1YMedian = &medianValue
+		metrics.Rolling1YMax = &maxValue
+	}
 	if metrics.AnnualizedReturn != nil && maxDD < 0 {
 		calmar := *metrics.AnnualizedReturn / math.Abs(maxDD)
 		metrics.Calmar = &calmar
@@ -117,6 +128,34 @@ func CalculateMetrics(points []domain.NavPoint) domain.Metrics {
 		metrics.Positive90DRatio = &ratio
 	}
 	return metrics
+}
+func drawdownState(observations []Observation) (float64, int) {
+	peak := observations[0].Value
+	peakDate := observations[0].Date
+	longest := 0
+	for _, o := range observations {
+		if o.Value >= peak {
+			peak = o.Value
+			peakDate = o.Date
+		} else {
+			days := int(o.Date.Sub(peakDate).Hours() / 24)
+			if days > longest {
+				longest = days
+			}
+		}
+	}
+	return observations[len(observations)-1].Value/peak - 1, longest
+}
+func rollingAnnualReturns(observations []Observation) []float64 {
+	result := []float64{}
+	for i := 0; i < len(observations); i += 5 {
+		target := observations[i].Date.AddDate(-1, 0, 0)
+		index := sort.Search(i+1, func(j int) bool { return !observations[j].Date.Before(target) })
+		if index <= i && observations[i].Date.Sub(observations[index].Date) >= 330*24*time.Hour {
+			result = append(result, observations[i].Value/observations[index].Value-1)
+		}
+	}
+	return result
 }
 
 func periodReturn(observations []Observation, target time.Time) *float64 {

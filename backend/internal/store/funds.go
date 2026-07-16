@@ -50,11 +50,12 @@ func (s *Store) UpsertFunds(ctx context.Context, funds []domain.Fund) (int, erro
 			INSERT INTO funds(code,name,family_key,category,pinyin,fund_company,manager,established_on,latest_size,benchmark,fees,source,data_as_of)
 			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
 			ON CONFLICT(code) DO UPDATE SET
-			name=EXCLUDED.name, family_key=EXCLUDED.family_key,
-			category=CASE WHEN EXCLUDED.category='其他' THEN funds.category ELSE EXCLUDED.category END,
+			name=CASE WHEN EXCLUDED.name IN ('','--','---') THEN funds.name ELSE EXCLUDED.name END,
+			family_key=CASE WHEN EXCLUDED.family_key IN ('','--','---') THEN funds.family_key ELSE EXCLUDED.family_key END,
+			category=CASE WHEN EXCLUDED.category IN ('','其他','--','---') THEN funds.category ELSE EXCLUDED.category END,
 			pinyin=COALESCE(NULLIF(EXCLUDED.pinyin,''),funds.pinyin),
-			fund_company=COALESCE(NULLIF(EXCLUDED.fund_company,''),funds.fund_company),
-			manager=COALESCE(NULLIF(EXCLUDED.manager,''),funds.manager),
+			fund_company=CASE WHEN EXCLUDED.fund_company IN ('','--','---') THEN funds.fund_company ELSE EXCLUDED.fund_company END,
+			manager=CASE WHEN EXCLUDED.manager IN ('','--','---') THEN funds.manager ELSE EXCLUDED.manager END,
 			established_on=COALESCE(EXCLUDED.established_on,funds.established_on),
 			latest_size=COALESCE(EXCLUDED.latest_size,funds.latest_size),
 			benchmark=COALESCE(NULLIF(EXCLUDED.benchmark,''),funds.benchmark),
@@ -133,7 +134,8 @@ const fundSelectSQL = `
 	SELECT f.id,f.code,f.name,f.family_key,f.category,COALESCE(f.pinyin,''),COALESCE(f.fund_company,''),COALESCE(f.manager,''),
 	       f.established_on,f.latest_size,COALESCE(f.benchmark,''),f.fees,f.source,f.data_as_of,
 	       r.as_of,r.unit_nav,r.daily_return,r.return_1w,r.return_1m,r.return_3m,r.return_6m,r.return_1y,r.return_2y,r.return_3y,r.return_ytd,r.return_since,COALESCE(r.fee_text,''),
-	       w.alipay_confirmed_at,COALESCE(w.note,''),COALESCE(w.group_name,''),COALESCE(w.tags,'[]'::jsonb),w.rating,COALESCE(w.research_status,'')
+	       w.alipay_confirmed_at,COALESCE(w.note,''),COALESCE(w.group_name,''),COALESCE(w.tags,'[]'::jsonb),w.rating,COALESCE(w.research_status,''),
+	       a.as_of,a.metrics,a.research_score,a.score_components,COALESCE(a.coverage,''),COALESCE(a.source,'')
 	FROM funds f
 	LEFT JOIN LATERAL (SELECT * FROM ranking_snapshots rr WHERE rr.fund_id=f.id ORDER BY rr.as_of DESC LIMIT 1) r ON TRUE
 	LEFT JOIN LATERAL (SELECT * FROM analysis_snapshots aa WHERE aa.fund_id=f.id ORDER BY aa.as_of DESC LIMIT 1) a ON TRUE
@@ -145,16 +147,17 @@ type scanner interface {
 
 func scanFund(row scanner) (domain.Fund, error) {
 	var fund domain.Fund
-	var established, dataAsOf, rankingAsOf, alipay sql.NullTime
-	var latestSize, unitNAV, dailyReturn, r1w, r1m, r3m, r6m, r1y, r2y, r3y, ytd, since sql.NullFloat64
-	var fees, tags []byte
-	var feeText, note, groupName, researchStatus string
+	var established, dataAsOf, rankingAsOf, alipay, analysisAsOf sql.NullTime
+	var latestSize, unitNAV, dailyReturn, r1w, r1m, r3m, r6m, r1y, r2y, r3y, ytd, since, researchScore sql.NullFloat64
+	var fees, tags, analysisMetrics, scoreComponents []byte
+	var feeText, note, groupName, researchStatus, analysisCoverage, analysisSource string
 	var rating sql.NullInt64
 	err := row.Scan(
 		&fund.ID, &fund.Code, &fund.Name, &fund.FamilyKey, &fund.Category, &fund.Pinyin, &fund.FundCompany, &fund.Manager,
 		&established, &latestSize, &fund.Benchmark, &fees, &fund.Source, &dataAsOf,
 		&rankingAsOf, &unitNAV, &dailyReturn, &r1w, &r1m, &r3m, &r6m, &r1y, &r2y, &r3y, &ytd, &since, &feeText,
-		&alipay, &note, &groupName, &tags, &rating, &researchStatus)
+		&alipay, &note, &groupName, &tags, &rating, &researchStatus,
+		&analysisAsOf, &analysisMetrics, &researchScore, &scoreComponents, &analysisCoverage, &analysisSource)
 	if err != nil {
 		return fund, err
 	}
@@ -181,6 +184,13 @@ func scanFund(row scanner) (domain.Fund, error) {
 		if alipay.Valid {
 			fund.Watchlist.AlipayConfirmedAt = &alipay.Time
 		}
+	}
+	if analysisAsOf.Valid {
+		analysis := domain.AnalysisSnapshot{AsOf: analysisAsOf.Time, Coverage: analysisCoverage, Source: analysisSource}
+		_ = json.Unmarshal(analysisMetrics, &analysis.Metrics)
+		_ = json.Unmarshal(scoreComponents, &analysis.ScoreComponents)
+		analysis.ResearchScore = nullFloat(researchScore)
+		fund.Analysis = &analysis
 	}
 	return fund, nil
 }
@@ -279,6 +289,7 @@ func (s *Store) SaveAnalysis(ctx context.Context, fundID int64, analysis domain.
 	metrics, _ := json.Marshal(analysis.Metrics)
 	components, _ := json.Marshal(analysis.ScoreComponents)
 	contributions, _ := json.Marshal(model.FeatureContributions)
+	calibration, _ := json.Marshal(model.Calibration)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -297,9 +308,9 @@ func (s *Store) SaveAnalysis(ctx context.Context, fundID int64, analysis domain.
 		trained = analysis.AsOf
 	}
 	_, err = tx.ExecContext(ctx, `
-		INSERT INTO model_runs(fund_id,trained_through,status,reason,sample_count,auc,brier,baseline_brier,probability_up,return_p10,return_p50,return_p90,feature_contributions,model_version)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-		fundID, trained, model.Status, model.Reason, model.SampleCount, model.AUC, model.Brier, model.BaselineBrier, model.ProbabilityUp, model.ReturnP10, model.ReturnP50, model.ReturnP90, contributions, model.ModelVersion)
+		INSERT INTO model_runs(fund_id,trained_through,status,reason,sample_count,auc,brier,baseline_brier,probability_up,return_p10,return_p50,return_p90,feature_contributions,model_version,calibration)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+		fundID, trained, model.Status, model.Reason, model.SampleCount, model.AUC, model.Brier, model.BaselineBrier, model.ProbabilityUp, model.ReturnP10, model.ReturnP50, model.ReturnP90, contributions, model.ModelVersion, calibration)
 	if err != nil {
 		return err
 	}
@@ -331,10 +342,10 @@ func (s *Store) GetLatestModel(ctx context.Context, fundID int64) (domain.ModelR
 	var result domain.ModelResult
 	var trained time.Time
 	var auc, brier, base, prob, p10, p50, p90 sql.NullFloat64
-	var contributions []byte
+	var contributions, calibration []byte
 	err := s.db.QueryRowContext(ctx, `
-		SELECT trained_through,status,COALESCE(reason,''),sample_count,auc,brier,baseline_brier,probability_up,return_p10,return_p50,return_p90,feature_contributions,model_version
-		FROM model_runs WHERE fund_id=$1 ORDER BY created_at DESC LIMIT 1`, fundID).Scan(&trained, &result.Status, &result.Reason, &result.SampleCount, &auc, &brier, &base, &prob, &p10, &p50, &p90, &contributions, &result.ModelVersion)
+		SELECT trained_through,status,COALESCE(reason,''),sample_count,auc,brier,baseline_brier,probability_up,return_p10,return_p50,return_p90,feature_contributions,model_version,calibration
+		FROM model_runs WHERE fund_id=$1 ORDER BY created_at DESC LIMIT 1`, fundID).Scan(&trained, &result.Status, &result.Reason, &result.SampleCount, &auc, &brier, &base, &prob, &p10, &p50, &p90, &contributions, &result.ModelVersion, &calibration)
 	if errors.Is(err, sql.ErrNoRows) {
 		return result, ErrNotFound
 	}
@@ -345,6 +356,7 @@ func (s *Store) GetLatestModel(ctx context.Context, fundID int64) (domain.ModelR
 	result.AUC, result.Brier, result.BaselineBrier, result.ProbabilityUp = nullFloat(auc), nullFloat(brier), nullFloat(base), nullFloat(prob)
 	result.ReturnP10, result.ReturnP50, result.ReturnP90 = nullFloat(p10), nullFloat(p50), nullFloat(p90)
 	_ = json.Unmarshal(contributions, &result.FeatureContributions)
+	_ = json.Unmarshal(calibration, &result.Calibration)
 	return result, nil
 }
 
