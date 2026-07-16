@@ -32,6 +32,41 @@ func (s *Store) CreateUser(ctx context.Context, username, displayName, passwordH
 	return user, err
 }
 
+// RegisterUser serializes public registrations so exactly one account can
+// observe an empty users table and become the initial administrator.
+func (s *Store) RegisterUser(ctx context.Context, username, displayName, passwordHash string) (domain.User, error) {
+	username = strings.ToLower(strings.TrimSpace(username))
+	displayName = strings.TrimSpace(displayName)
+	if username == "" || displayName == "" {
+		return domain.User{}, fmt.Errorf("username and display name are required")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.User{}, err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext('fundanalysis:user-registration'))`); err != nil {
+		return domain.User{}, err
+	}
+	var count int
+	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&count); err != nil {
+		return domain.User{}, err
+	}
+	role := "member"
+	if count == 0 {
+		role = "admin"
+	}
+	user := domain.User{ID: uuid.NewString(), Username: username, DisplayName: displayName, Role: role, Active: true}
+	err = tx.QueryRowContext(ctx, `INSERT INTO users(id,username,display_name,password_hash,role) VALUES($1,$2,$3,$4,$5) RETURNING created_at`, user.ID, user.Username, user.DisplayName, passwordHash, user.Role).Scan(&user.CreatedAt)
+	if err != nil {
+		return domain.User{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return domain.User{}, err
+	}
+	return user, nil
+}
+
 func (s *Store) ListUsers(ctx context.Context) ([]domain.User, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, username, display_name, role, active, created_at FROM users ORDER BY created_at`)
 	if err != nil {
@@ -47,6 +82,12 @@ func (s *Store) ListUsers(ctx context.Context) ([]domain.User, error) {
 		result = append(result, user)
 	}
 	return result, rows.Err()
+}
+
+func (s *Store) UserCount(ctx context.Context) (int, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&count)
+	return count, err
 }
 
 func (s *Store) GetUserByUsername(ctx context.Context, username string) (domain.UserWithPassword, error) {
@@ -84,6 +125,45 @@ func (s *Store) SetUserActive(ctx context.Context, id string, active bool) error
 		_, _ = s.db.ExecContext(ctx, `UPDATE auth_sessions SET revoked_at=NOW() WHERE user_id=$1 AND revoked_at IS NULL`, id)
 	}
 	return nil
+}
+
+func (s *Store) UpdateUserProfile(ctx context.Context, id, username, displayName string) (domain.User, error) {
+	username = strings.ToLower(strings.TrimSpace(username))
+	displayName = strings.TrimSpace(displayName)
+	if username == "" || displayName == "" {
+		return domain.User{}, fmt.Errorf("username and display name are required")
+	}
+	var user domain.User
+	err := s.db.QueryRowContext(ctx, `UPDATE users SET username=$2,display_name=$3,updated_at=NOW() WHERE id=$1 RETURNING id,username,display_name,role,active,created_at`, id, username, displayName).Scan(&user.ID, &user.Username, &user.DisplayName, &user.Role, &user.Active, &user.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return user, ErrNotFound
+	}
+	return user, err
+}
+
+func (s *Store) SetUserPassword(ctx context.Context, userID, passwordHash, keepSessionID string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `UPDATE users SET password_hash=$2,updated_at=NOW() WHERE id=$1`, userID, passwordHash)
+	if err != nil {
+		return err
+	}
+	count, _ := result.RowsAffected()
+	if count == 0 {
+		return ErrNotFound
+	}
+	if keepSessionID == "" {
+		_, err = tx.ExecContext(ctx, `UPDATE auth_sessions SET revoked_at=NOW() WHERE user_id=$1 AND revoked_at IS NULL`, userID)
+	} else {
+		_, err = tx.ExecContext(ctx, `UPDATE auth_sessions SET revoked_at=NOW() WHERE user_id=$1 AND id<>$2 AND revoked_at IS NULL`, userID, keepSessionID)
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) CreateSession(ctx context.Context, userID, tokenHash, csrfHash string, expiresAt time.Time) (domain.Session, error) {

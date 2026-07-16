@@ -14,9 +14,13 @@ func TestPasswordRoundTrip(t *testing.T) {
 		t.Fatal("invalid password accepted")
 	}
 }
-func TestPasswordMinimumLength(t *testing.T) {
-	if _, err := HashPassword("short"); err == nil {
-		t.Fatal("short password should fail")
+func TestPasswordAllowsShortValue(t *testing.T) {
+	hash, err := HashPassword("1")
+	if err != nil || !VerifyPassword(hash, "1") {
+		t.Fatal("non-empty password should be accepted")
+	}
+	if _, err = HashPassword(""); err == nil {
+		t.Fatal("empty password should fail")
 	}
 }
 func TestTokensAreRandomAndHashStable(t *testing.T) {

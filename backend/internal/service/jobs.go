@@ -60,6 +60,8 @@ func (j *JobManager) run(job domain.SyncJob) {
 		err = j.funds.SyncRankings(ctx, progress)
 	case "refresh_watchlist":
 		err = j.funds.RefreshWatchlist(ctx, progress)
+	case "refresh_advice_candidates":
+		err = j.funds.RefreshAdviceCandidates(ctx, progress)
 	case "refresh_fund":
 		code, _ := job.Payload["code"].(string)
 		if code == "" {

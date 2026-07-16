@@ -1,0 +1,12 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { Save, Settings, Users } from '@lucide/vue'
+import { ApiError, get, put } from '@/api/client'
+import type { SystemSettings } from '@/types'
+const settings=ref<SystemSettings>({registrationEnabled:true});const loading=ref(true);const saving=ref(false);const message=ref('');const error=ref('')
+async function load(){loading.value=true;try{settings.value=(await get<SystemSettings>('/api/admin/settings')).data}catch(reason){error.value=reason instanceof ApiError?reason.message:'系统参数加载失败'}finally{loading.value=false}}
+async function save(){saving.value=true;message.value='';error.value='';try{settings.value=(await put<SystemSettings>('/api/admin/settings',settings.value)).data;message.value='系统参数已保存'}catch(reason){error.value=reason instanceof ApiError?reason.message:'系统参数保存失败'}finally{saving.value=false}}
+onMounted(load)
+</script>
+<template><div class="page"><header class="page-header"><div><h1>系统参数</h1></div><div class="header-actions"><RouterLink class="button" to="/admin/users"><Users :size="16"/>用户管理</RouterLink></div></header><div v-if="error" class="error-banner">{{error}}</div><div v-if="message" class="success-banner">{{message}}</div><section class="section settings-section"><div class="section-header"><div><h2><Settings :size="18"/>账号与注册</h2></div></div><label class="setting-row"><div><strong>允许用户注册</strong><span>开启后，未登录访客可以通过注册页面创建普通成员账号。</span></div><input v-model="settings.registrationEnabled" type="checkbox" :disabled="loading"/></label><div class="settings-actions"><button class="button primary" type="button" :disabled="loading||saving" @click="save"><Save :size="16"/>{{saving?'正在保存':'保存设置'}}</button></div></section></div></template>
+<style scoped>.settings-section{max-width:780px}.section-header h2{display:flex;align-items:center;gap:8px}.setting-row{display:flex;justify-content:space-between;align-items:center;gap:24px;padding:18px 0;border-block:1px solid var(--border);cursor:pointer}.setting-row strong,.setting-row span{display:block}.setting-row span{margin-top:6px;color:var(--text-muted);line-height:1.55}.setting-row input{width:42px;height:22px;accent-color:var(--primary)}.settings-actions{display:flex;justify-content:flex-end;margin-top:18px}.success-banner{margin:12px 0;padding:10px 12px;background:var(--primary-soft);color:var(--primary);border-left:3px solid var(--primary)}</style>

@@ -138,3 +138,25 @@ func (s *FundService) RefreshWatchlist(ctx context.Context, progress func(int, s
 	}
 	return nil
 }
+
+func (s *FundService) RefreshAdviceCandidates(ctx context.Context, progress func(int, string)) error {
+	codes, err := s.Store.ListAnalysisCandidateCodes(ctx, 5)
+	if err != nil {
+		return err
+	}
+	if len(codes) == 0 {
+		progress(100, "近期候选均已分析或排行数据尚未就绪")
+		return nil
+	}
+	succeeded := 0
+	for index, code := range codes {
+		if err := s.RefreshFund(ctx, code, func(int, string) {}); err == nil {
+			succeeded++
+		}
+		progress(int(float64(index+1)/float64(len(codes))*100), fmt.Sprintf("已分析 %d/%d 只候选基金", index+1, len(codes)))
+	}
+	if succeeded == 0 {
+		return fmt.Errorf("候选基金分析全部失败")
+	}
+	return nil
+}

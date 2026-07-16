@@ -30,13 +30,14 @@ async function submit() {
     <section class="login-panel">
       <div class="login-brand"><BarChart3 :size="24" aria-hidden="true" />基金分析系统</div>
       <h1>登录研究台</h1>
-      <p>使用管理员分配的局域网账号访问。</p>
+      <p>使用你的局域网研究账号访问。</p>
       <form class="login-form" @submit.prevent="submit">
         <div class="field"><label for="username">用户名</label><input id="username" v-model.trim="username" class="text-input" autocomplete="username" required /></div>
         <div class="field"><label for="password">密码</label><input id="password" v-model="password" class="text-input" type="password" autocomplete="current-password" required /></div>
         <div v-if="error" class="error-banner" role="alert">{{ error }}</div>
         <button class="button primary" type="submit" :disabled="loading"><LogIn :size="17" aria-hidden="true" />{{ loading ? '正在登录' : '登录' }}</button>
       </form>
+      <p class="auth-switch">还没有账号？<RouterLink to="/register">注册新账号</RouterLink></p>
     </section>
     <aside class="login-context" aria-label="系统数据边界">
       <div class="context-lines">
@@ -47,3 +48,4 @@ async function submit() {
     </aside>
   </div>
 </template>
+<style scoped>.auth-switch{margin-top:18px;color:var(--text-muted)}.auth-switch a{color:var(--primary);font-weight:600}</style>

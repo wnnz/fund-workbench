@@ -20,8 +20,8 @@ const (
 )
 
 func HashPassword(password string) (string, error) {
-	if len(password) < 10 {
-		return "", fmt.Errorf("password must contain at least 10 characters")
+	if password == "" {
+		return "", fmt.Errorf("password is required")
 	}
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {

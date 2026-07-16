@@ -61,7 +61,7 @@ func createAdmin(st *store.Store, args []string) {
 	password := flags.String("password", "", "密码（建议省略并安全输入）")
 	_ = flags.Parse(args)
 	if *password == "" {
-		fmt.Print("管理员密码（至少10位）: ")
+		fmt.Print("管理员密码: ")
 		raw, err := term.ReadPassword(int(os.Stdin.Fd()))
 		fmt.Println()
 		fatal(err)

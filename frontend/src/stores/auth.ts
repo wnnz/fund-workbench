@@ -12,7 +12,10 @@ export const useAuthStore = defineStore('auth', {
       finally { this.initialized = true }
     },
     async login(username: string, password: string) {
-      this.user = (await post<User>('/api/auth/login', { username, password })).data
+	  this.user = (await post<User>('/api/auth/login', { username, password })).data
+    },
+    async register(username: string, displayName: string, password: string) {
+	  this.user = (await post<User>('/api/auth/register', { username, displayName, password })).data
     },
     async logout() {
       try { await post('/api/auth/logout') } finally { this.user = null }

@@ -21,10 +21,11 @@
 ```powershell
 cd D:\Dev\基金分析系统
 .\scripts\setup.ps1
-.\scripts\create-admin.ps1
 ```
 
 `setup.ps1` 会安全提示输入 PostgreSQL 管理员密码和应用数据库密码，创建 `fund_app`、`fund_analysis` 及本地 `.env`。密码不会写入仓库。
+
+启动系统后进入 `/register` 注册账号。数据库中的第一个注册用户会自动成为管理员，后续注册用户默认为普通成员。首用户判定在数据库事务中串行执行，不会因并发注册产生多个初始管理员。`scripts\create-admin.ps1` 仅用于无法通过网页完成初始化时的恢复操作。
 
 开发模式：
 

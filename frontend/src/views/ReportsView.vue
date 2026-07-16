@@ -11,7 +11,7 @@ function printReport(){window.print()}
 onMounted(load)
 </script>
 <template><div class="page report-page">
-  <header class="page-header no-print"><div><h1>研究报告</h1><p>汇总自选基金的收益、研究分和个人研究记录。</p></div><div class="header-actions"><a class="button" href="/api/me/reports/watchlist.csv"><Download :size="16"/>导出 CSV</a><button class="button primary" type="button" @click="printReport"><Printer :size="16"/>打印 / 保存 PDF</button></div></header>
+  <header class="page-header no-print"><div><h1>研究报告</h1></div><div class="header-actions"><a class="button" href="/api/me/reports/watchlist.csv"><Download :size="16"/>导出 CSV</a><button class="button primary" type="button" @click="printReport"><Printer :size="16"/>打印 / 保存 PDF</button></div></header>
   <section class="report-sheet"><div class="report-title"><FileText :size="24"/><div><h1>基金研究清单</h1><p>生成于 {{date(generatedAt.toISOString())}} · 共 {{page.total}} 只</p></div></div>
     <table class="data-table"><thead><tr><th>基金</th><th>分组</th><th>近1年</th><th>近3年</th><th>研究分</th><th>评级</th><th>笔记</th></tr></thead><tbody><tr v-for="fund in page.items" :key="fund.code"><td><strong>{{fund.name}}</strong><br><small>{{fund.code}} · {{fund.category}}</small></td><td>{{fund.watchlist?.groupName||'重点观察'}}</td><td>{{percent(fund.ranking?.return1y)}}</td><td>{{percent(fund.ranking?.return3y)}}</td><td>{{decimal(fund.analysis?.researchScore,1)}}</td><td>{{'★'.repeat(fund.watchlist?.rating||0)}}</td><td>{{fund.watchlist?.note||'—'}}</td></tr></tbody></table>
     <p class="disclaimer">本报告基于公开数据和用户研究记录自动生成，仅供研究，不构成投资建议。</p>

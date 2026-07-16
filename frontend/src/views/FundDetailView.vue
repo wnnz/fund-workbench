@@ -25,7 +25,16 @@ async function load() {
     const [fundResponse, navResponse, analysisResponse, holdingsResponse, insightsResponse] = await Promise.all([
       get<Fund>(`/api/funds/${code.value}`), get<NavPoint[]>(`/api/funds/${code.value}/nav`), get<AnalysisPayload>(`/api/funds/${code.value}/analysis`), get<HoldingsPayload>(`/api/funds/${code.value}/holdings`), get<FundInsights>(`/api/funds/${code.value}/insights`),
     ])
-    fund.value = fundResponse.data; nav.value = navResponse.data ?? []; analysis.value = analysisResponse.data ?? {}; holdings.value = holdingsResponse.data ?? { holdings: [], industries: [] }; insights.value = insightsResponse.data
+    fund.value = fundResponse.data
+    nav.value = navResponse.data ?? []
+    analysis.value = analysisResponse.data ?? {}
+    const holdingData = holdingsResponse.data
+    holdings.value = { holdings: holdingData?.holdings ?? [], industries: holdingData?.industries ?? [] }
+    const insightData = insightsResponse.data
+    insights.value = {
+      holdingChanges: { periods: insightData?.holdingChanges?.periods ?? [], changes: insightData?.holdingChanges?.changes ?? [] },
+      modelHistory: insightData?.modelHistory ?? [],
+    }
   } catch (reason) { error.value = reason instanceof ApiError ? reason.message : '基金详情加载失败' }
   finally { loading.value = false }
 }
@@ -63,7 +72,6 @@ const metrics = computed(() => analysis.value.analysis?.metrics)
         <div>
           <RouterLink class="back-link" to="/discover"><ArrowLeft :size="16" />返回基金列表</RouterLink>
           <h1>{{ fund.name }}</h1>
-          <p>{{ fund.code }} · {{ fund.category }} · {{ fund.fundCompany || '基金公司待同步' }}</p>
         </div>
         <div class="header-actions">
           <button class="button" type="button" :disabled="Boolean(fund.watchlist)" @click="addWatchlist"><Check v-if="fund.watchlist" :size="16" /><BookmarkPlus v-else :size="16" />{{ fund.watchlist ? '支付宝已确认' : '确认支付宝可买' }}</button>

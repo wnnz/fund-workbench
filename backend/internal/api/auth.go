@@ -6,18 +6,88 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
 	"fundanalysis/backend/internal/domain"
 	"fundanalysis/backend/internal/security"
 	"fundanalysis/backend/internal/store"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type contextKey string
 
 const userContextKey contextKey = "user"
 const sessionContextKey contextKey = "session"
+
+var registrationUsername = regexp.MustCompile(`^[a-zA-Z0-9_]{3,32}$`)
+
+func (s *Server) registrationStatus(w http.ResponseWriter, r *http.Request) {
+	count, err := s.store.UserCount(r.Context())
+	if err != nil {
+		mapStoreError(w, err)
+		return
+	}
+	settings, err := s.store.GetSystemSettings(r.Context())
+	if err != nil {
+		mapStoreError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"firstUser": count == 0, "registrationOpen": settings.RegistrationEnabled}, nil)
+}
+
+func (s *Server) register(w http.ResponseWriter, r *http.Request) {
+	settings, err := s.store.GetSystemSettings(r.Context())
+	if err != nil {
+		mapStoreError(w, err)
+		return
+	}
+	if !settings.RegistrationEnabled {
+		writeError(w, 403, "registration_disabled", "系统当前未开放用户注册")
+		return
+	}
+	var input struct {
+		Username    string `json:"username"`
+		DisplayName string `json:"displayName"`
+		Password    string `json:"password"`
+	}
+	if err := decodeJSON(r, &input); err != nil {
+		writeError(w, 400, "invalid_request", "注册信息无效")
+		return
+	}
+	input.Username = strings.TrimSpace(input.Username)
+	input.DisplayName = strings.TrimSpace(input.DisplayName)
+	if !registrationUsername.MatchString(input.Username) {
+		writeError(w, 400, "invalid_username", "用户名需为3至32位字母、数字或下划线")
+		return
+	}
+	if len([]rune(input.DisplayName)) < 1 || len([]rune(input.DisplayName)) > 100 {
+		writeError(w, 400, "invalid_display_name", "显示名称需为1至100个字符")
+		return
+	}
+	hash, err := security.HashPassword(input.Password)
+	if err != nil {
+		writeError(w, 400, "weak_password", err.Error())
+		return
+	}
+	user, err := s.store.RegisterUser(r.Context(), input.Username, input.DisplayName, hash)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			writeError(w, 409, "user_conflict", "用户名已存在")
+			return
+		}
+		mapStoreError(w, err)
+		return
+	}
+	_ = s.store.AddAudit(r.Context(), &user.ID, "user.register", "user", user.ID, map[string]any{"role": user.Role})
+	if err = s.startSession(w, r, user); err != nil {
+		writeError(w, 500, "session_error", "账号已创建，但无法创建会话，请登录")
+		return
+	}
+	writeJSON(w, 201, user, nil)
+}
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var input struct {
@@ -41,23 +111,63 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.limiter.Success(key)
-	token, err := security.RandomToken(32)
-	if err != nil {
+	if err = s.startSession(w, r, user.User); err != nil {
 		writeError(w, 500, "session_error", "无法创建会话")
 		return
 	}
-	csrf, _ := security.RandomToken(24)
-	expires := time.Now().Add(s.config.SessionTTL)
-	if _, err = s.store.CreateSession(r.Context(), user.ID, security.TokenHash(token), security.TokenHash(csrf), expires); err != nil {
-		writeError(w, 500, "session_error", "无法创建会话")
-		return
-	}
-	http.SetCookie(w, &http.Cookie{Name: s.config.SessionCookieName, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: s.config.CookieSecure, Expires: expires})
-	http.SetCookie(w, &http.Cookie{Name: "fund_csrf", Value: csrf, Path: "/", HttpOnly: false, SameSite: http.SameSiteLaxMode, Secure: s.config.CookieSecure, Expires: expires})
 	writeJSON(w, 200, user.User, nil)
 }
 
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request, user domain.User) error {
+	token, err := security.RandomToken(32)
+	if err != nil {
+		return err
+	}
+	csrf, err := security.RandomToken(24)
+	if err != nil {
+		return err
+	}
+	expires := time.Now().Add(s.config.SessionTTL)
+	if _, err = s.store.CreateSession(r.Context(), user.ID, security.TokenHash(token), security.TokenHash(csrf), expires); err != nil {
+		return err
+	}
+	http.SetCookie(w, &http.Cookie{Name: s.config.SessionCookieName, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: s.config.CookieSecure, Expires: expires})
+	http.SetCookie(w, &http.Cookie{Name: "fund_csrf", Value: csrf, Path: "/", HttpOnly: false, SameSite: http.SameSiteLaxMode, Secure: s.config.CookieSecure, Expires: expires})
+	return nil
+}
+
 func (s *Server) me(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, currentUser(r), nil) }
+func (s *Server) changeMyPassword(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		CurrentPassword string `json:"currentPassword"`
+		NewPassword     string `json:"newPassword"`
+	}
+	if err := decodeJSON(r, &input); err != nil {
+		writeError(w, 400, "invalid_request", "密码参数无效")
+		return
+	}
+	current := currentUser(r)
+	record, err := s.store.GetUserByUsername(r.Context(), current.Username)
+	if err != nil || !security.VerifyPassword(record.PasswordHash, input.CurrentPassword) {
+		writeError(w, 400, "invalid_current_password", "当前密码不正确")
+		return
+	}
+	hash, err := security.HashPassword(input.NewPassword)
+	if err != nil {
+		writeError(w, 400, "weak_password", err.Error())
+		return
+	}
+	if security.VerifyPassword(record.PasswordHash, input.NewPassword) {
+		writeError(w, 400, "password_unchanged", "新密码不能与当前密码相同")
+		return
+	}
+	if err = s.store.SetUserPassword(r.Context(), current.ID, hash, currentSession(r).ID); err != nil {
+		mapStoreError(w, err)
+		return
+	}
+	_ = s.store.AddAudit(r.Context(), &current.ID, "user.password.change", "user", current.ID, map[string]any{})
+	writeJSON(w, 200, map[string]bool{"updated": true}, nil)
+}
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie(s.config.SessionCookieName); err == nil {
 		_ = s.store.RevokeSession(r.Context(), security.TokenHash(cookie.Value))

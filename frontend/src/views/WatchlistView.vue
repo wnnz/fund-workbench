@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { Download, Edit3, Save, Search, Star, Trash2, X } from '@lucide/vue'
+import { Download, Edit3, Save, Star, Trash2, X } from '@lucide/vue'
 import { del, get, put } from '@/api/client'
 import type { Fund, FundPage } from '@/types'
 import { percent, returnClass } from '@/utils/format'
@@ -15,7 +15,7 @@ onMounted(load)
 </script>
 
 <template><div class="page">
-  <header class="page-header"><div><h1>我的基金研究</h1><p>用分组、标签、评级和笔记管理研究进度。</p></div><div class="header-actions"><a class="button" href="/api/me/reports/watchlist.csv"><Download :size="16" />导出 CSV</a><RouterLink class="button" to="/discover"><Search :size="16" />继续找基金</RouterLink></div></header>
+  <header class="page-header"><div><h1>我的基金研究</h1></div><div class="header-actions"><a class="button" href="/api/me/reports/watchlist.csv"><Download :size="16" />导出 CSV</a></div></header>
   <div class="watch-summary"><Star :size="19"/><strong>{{page.total}}</strong><span>只研究中的基金</span></div><div v-if="error" class="error-banner">{{error}}</div>
   <div v-if="loading" class="empty-state"><span class="spinner"/>正在读取自选</div>
   <table v-else-if="page.items.length" class="data-table"><thead><tr><th>基金</th><th>分组 / 标签</th><th>状态</th><th>评级</th><th>近1年</th><th>备注</th><th>操作</th></tr></thead><tbody><tr v-for="fund in page.items" :key="fund.code"><td><RouterLink class="fund-name" :to="`/funds/${fund.code}`"><strong>{{fund.name}}</strong><small>{{fund.code}}</small></RouterLink></td><td><strong>{{fund.watchlist?.groupName||'重点观察'}}</strong><small class="tags">{{fund.watchlist?.tags?.join(' · ')||'暂无标签'}}</small></td><td>{{({watching:'观察中',researching:'研究中',holding:'已持有',excluded:'已排除'} as Record<string,string>)[fund.watchlist?.researchStatus||'watching']}}</td><td class="rating">{{'★'.repeat(fund.watchlist?.rating||0)}}{{'☆'.repeat(5-(fund.watchlist?.rating||0))}}</td><td :class="returnClass(fund.ranking?.return1y)">{{percent(fund.ranking?.return1y)}}</td><td class="note-cell">{{fund.watchlist?.note||'—'}}</td><td><div class="table-actions"><button class="icon-button" type="button" aria-label="编辑研究信息" @click="edit(fund)"><Edit3 :size="16"/></button><button class="icon-button danger" type="button" aria-label="移出自选" @click="remove(fund)"><Trash2 :size="16"/></button></div></td></tr></tbody></table>

@@ -28,7 +28,7 @@ async function compare(){if(codes.value.length<2){error.value='至少选择2只�
 
 <template>
   <div class="page">
-    <header class="page-header"><div><h1>基金对比</h1><p>最多选择四只基金，在相同起点比较累计收益和风险指标。</p></div></header>
+    <header class="page-header"><div><h1>基金对比</h1></div></header>
     <div class="toolbar compare-toolbar">
       <div class="field grow search-field"><label for="compare-code">基金名称或代码</label><input id="compare-code" v-model="code" class="text-input" placeholder="输入名称或6位代码" @keyup.enter="addCode" /><div v-if="suggestions.length" class="suggestions"><button v-for="fund in suggestions" :key="fund.code" type="button" @click="addFund(fund)"><strong>{{fund.name}}</strong><span>{{fund.code}} · {{fund.category}}</span></button></div></div>
       <button class="button" type="button" :disabled="codes.length >= 4" @click="addCode"><Plus :size="16" />加入</button>

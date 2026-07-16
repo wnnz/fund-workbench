@@ -133,6 +133,8 @@ export interface SyncJob {
 }
 
 export interface SavedScreen { id: string; name: string; filters: Record<string, unknown>; createdAt: string }
+export interface SystemSettings { registrationEnabled: boolean }
+export interface RegistrationStatus { firstUser: boolean; registrationOpen: boolean }
 export interface AlertRule { id: string; fundCode?: string; fundName?: string; name: string; metric: string; operator: string; threshold: number; enabled: boolean; triggered: boolean; value?: number; createdAt: string }
 export interface HoldingChange { code: string; name: string; status: string; weight?: number; previousWeight?: number; delta: number }
 export interface FundInsights { holdingChanges: { periods: string[]; changes: HoldingChange[] }; modelHistory: ModelResult[] }
@@ -143,3 +145,7 @@ export interface Portfolio { id: string; name: string; description: string; benc
 export interface PortfolioTransaction { id: string; portfolioId: string; fundCode: string; fundName: string; transactionType: string; transactionDate: string; units: number; amount: number; fee: number; note?: string }
 export interface PortfolioPosition { fundCode: string; fundName: string; category: string; units: number; cost: number; nav: number; marketValue: number; profit: number; weight: number; volatility?: number; riskContribution?: number }
 export interface PortfolioDetail { portfolio: Portfolio; transactions: PortfolioTransaction[]; positions: PortfolioPosition[]; categoryAllocation: {category:string;value:number;weight:number}[]; correlations:{left:string;right:string;correlation?:number}[]; summary: { netInvested: number; marketValue: number; profit: number; return: number; xirr?:number; concentration:number } }
+export type AdviceAction = 'consider_buy'|'watch'|'avoid'|'data_insufficient'|'add'|'hold'|'reduce'
+export interface AdviceMetrics { researchScore?:number;sharpe?:number;maxDrawdown?:number;rolling1yMedian?:number;positive90dRatio?:number }
+export interface FundAdvice { fundCode:string;fundName:string;category:string;action:AdviceAction;score:number;confidence:number;currentWeight?:number;targetWeightMin?:number;targetWeightMax?:number;suggestedAmount?:number;reasons:string[];counterEvidence:string[];vetoes:string[];invalidConditions:string[];dataAsOf?:string;metrics:AdviceMetrics }
+export interface InvestmentAdvice { generatedAt:string;methodVersion:string;disclaimer:string;opportunities:FundAdvice[];portfolio?:{id:string;name:string;marketValue:number;items:FundAdvice[]};methodology:{qualityWeight:number;riskWeight:number;stabilityWeight:number;rules:string[]};coverage:{universeCount:number;analyzedCount:number} }

@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue'
-import { Filter, RefreshCw, Save, Search, Star, X } from '@lucide/vue'
+import { Filter, Save, Search, X } from '@lucide/vue'
 import FundTable from '@/components/FundTable.vue'
 import { ApiError, get, post, put } from '@/api/client'
-import { useAuthStore } from '@/stores/auth'
-import type { Fund, FundPage, SavedScreen, SyncJob } from '@/types'
+import type { Fund, FundPage, SavedScreen } from '@/types'
 
 const categories = ['', '股票型', '混合型', '债券型', '指数型', 'QDII', 'FOF', '货币型']
 const query = ref('')
@@ -14,7 +13,6 @@ const pageSize = 25
 const result = ref<FundPage>({ items: [], total: 0, page: 1, pageSize })
 const loading = ref(false)
 const error = ref('')
-const auth = useAuthStore()
 const advanced = ref(false)
 const filters = reactive({ manager: '', company: '', minReturn1y: '', maxDrawdown: '', minSharpe: '', minScore: '', minSize: '', maxSize: '', minAgeYears: '', sort: 'return1y_desc' })
 const screens = ref<SavedScreen[]>([])
@@ -45,23 +43,17 @@ async function add(fund: Fund) {
   } catch (reason) { error.value = reason instanceof ApiError ? reason.message : '加入自选失败' }
 }
 
-async function syncUniverse() {
-  try { const job = (await post<SyncJob>('/api/admin/sync/sync-universe')).data; error.value = `同步任务已提交：${job.id.slice(0, 8)}` }
-  catch (reason) { error.value = reason instanceof ApiError ? reason.message : '无法启动同步任务' }
-}
 </script>
 
 <template>
   <div class="page">
     <header class="page-header">
-      <div><h1>发现基金</h1><p>搜索公开场外基金，在同类范围内比较收益、风险与数据完整度。</p></div>
-      <div v-if="auth.isAdmin" class="header-actions"><button class="button" type="button" @click="syncUniverse"><RefreshCw :size="16" />同步基金全集</button></div>
+      <div><h1>发现基金</h1></div>
     </header>
 
     <div class="toolbar">
       <div class="field grow"><label for="fund-search">名称、代码或拼音</label><div class="input-with-icon"><Search :size="17" aria-hidden="true" /><input id="fund-search" v-model="query" class="text-input" placeholder="例如 000001 或 华夏成长" /></div></div>
       <div class="field"><label for="fund-category">基金类型</label><select id="fund-category" v-model="category" class="select-input"><option v-for="item in categories" :key="item" :value="item">{{ item || '全部类型' }}</option></select></div>
-      <RouterLink class="button" to="/watchlist"><Star :size="16" />查看支付宝自选</RouterLink>
       <button class="button" type="button" @click="advanced=!advanced"><Filter :size="16" />高级筛选</button>
     </div>
     <section v-if="advanced" class="section filter-panel">
