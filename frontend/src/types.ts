@@ -1,0 +1,135 @@
+export type Role = 'admin' | 'member'
+
+export interface User {
+  id: string
+  username: string
+  displayName: string
+  role: Role
+  active: boolean
+  createdAt: string
+}
+
+export interface ApiMeta {
+  source?: string
+  dataAsOf?: string
+  freshness?: 'fresh' | 'delayed' | 'stale' | 'unknown'
+  coverage?: string
+  modelStatus?: string
+}
+
+export interface ApiResponse<T> { data: T; meta?: ApiMeta }
+
+export interface RankingSnapshot {
+  asOf: string
+  unitNav?: number
+  dailyReturn?: number
+  return1w?: number
+  return1m?: number
+  return3m?: number
+  return6m?: number
+  return1y?: number
+  return2y?: number
+  return3y?: number
+  returnYtd?: number
+  returnSince?: number
+  feeText?: string
+}
+
+export interface Metrics {
+  return1m?: number
+  return3m?: number
+  return6m?: number
+  return1y?: number
+  return3y?: number
+  annualizedReturn?: number
+  annualizedVolatility?: number
+  maxDrawdown?: number
+  sharpe?: number
+  sortino?: number
+  calmar?: number
+  positive90dRatio?: number
+  observationCount: number
+  firstDate?: string
+  lastDate?: string
+}
+
+export interface Analysis {
+  asOf: string
+  metrics: Metrics
+  researchScore?: number
+  scoreComponents?: Record<string, number>
+  coverage: string
+  source: string
+}
+
+export interface WatchlistMetadata { alipayConfirmedAt?: string; note?: string; groupName?: string; tags?: string[]; rating?: number; researchStatus?: string }
+
+export interface Fund {
+  id: number
+  code: string
+  name: string
+  familyKey: string
+  category: string
+  pinyin?: string
+  fundCompany?: string
+  manager?: string
+  establishedOn?: string
+  latestSize?: number
+  benchmark?: string
+  fees?: Record<string, unknown>
+  source: string
+  dataAsOf?: string
+  ranking?: RankingSnapshot
+  analysis?: Analysis
+  watchlist?: WatchlistMetadata
+}
+
+export interface FundPage { items: Fund[]; total: number; page: number; pageSize: number }
+
+export interface NavPoint { date: string; unitNav?: number; accumNav?: number; dailyReturn?: number; drawdown?: number; source: string }
+export interface Holding { reportPeriod: string; securityCode: string; securityName: string; positionRank: number; weight?: number; shares?: number; marketValue?: number; source: string }
+export interface IndustryAllocation { asOf: string; industry: string; weight?: number; marketValue?: number; source: string }
+
+export interface FeatureContribution { feature: string; label: string; contribution: number }
+export interface ModelResult {
+  status: string
+  reason?: string
+  trainedThrough?: string
+  sampleCount: number
+  auc?: number
+  brier?: number
+  baselineBrier?: number
+  probabilityUp?: number
+  returnP10?: number
+  returnP50?: number
+  returnP90?: number
+  featureContributions: FeatureContribution[]
+  modelVersion: string
+}
+
+export interface AnalysisPayload { analysis?: Analysis; model?: ModelResult; status?: string }
+export interface HoldingsPayload { holdings: Holding[]; industries: IndustryAllocation[] }
+export interface CompareItem { fund: Fund; nav: NavPoint[]; analysis: Analysis }
+
+export interface SyncJob {
+  id: string
+  jobType: string
+  status: 'queued' | 'running' | 'completed' | 'failed'
+  progress: number
+  message?: string
+  payload?: Record<string, unknown>
+  createdAt: string
+  startedAt?: string
+  completedAt?: string
+}
+
+export interface SavedScreen { id: string; name: string; filters: Record<string, unknown>; createdAt: string }
+export interface AlertRule { id: string; fundCode?: string; fundName?: string; name: string; metric: string; operator: string; threshold: number; enabled: boolean; triggered: boolean; value?: number; createdAt: string }
+export interface HoldingChange { code: string; name: string; status: string; weight?: number; previousWeight?: number; delta: number }
+export interface FundInsights { holdingChanges: { periods: string[]; changes: HoldingChange[] }; modelHistory: ModelResult[] }
+export interface HoldingsOverlap { left: string; right: string; commonCount: number; unionCount: number; weightOverlap: number }
+export interface DataQuality { fundCount: number; staleFunds: number; missingProfile: number; analyzedFunds: number; holdingFunds: number; failedJobs: number; sources: { source: string; count: number; latest?: string }[] }
+export interface Portfolio { id: string; name: string; description: string; benchmarkCode?: string; createdAt: string }
+export interface PortfolioTransaction { id: string; portfolioId: string; fundCode: string; fundName: string; transactionType: string; transactionDate: string; units: number; amount: number; fee: number; note?: string }
+export interface PortfolioPosition { fundCode: string; fundName: string; units: number; cost: number; nav: number; marketValue: number; profit: number }
+export interface PortfolioDetail { portfolio: Portfolio; transactions: PortfolioTransaction[]; positions: PortfolioPosition[]; summary: { netInvested: number; marketValue: number; profit: number; return: number } }

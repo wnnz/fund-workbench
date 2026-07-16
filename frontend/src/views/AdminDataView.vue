@@ -1,0 +1,42 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { Database, ListRestart, RefreshCw, Star, Users } from '@lucide/vue'
+import { ApiError, get, post } from '@/api/client'
+import type { SyncJob } from '@/types'
+import { date } from '@/utils/format'
+
+const jobs = ref<SyncJob[]>([])
+const error = ref('')
+const running = ref('')
+let timer: ReturnType<typeof setInterval> | undefined
+async function load(){try{jobs.value=(await get<SyncJob[]>('/api/admin/jobs')).data}catch{error.value='任务列表加载失败'}}
+async function start(type:string){running.value=type;error.value='';try{await post(`/api/admin/sync/${type}`);await load()}catch(reason){error.value=reason instanceof ApiError?reason.message:'无法启动任务'}finally{running.value=''}}
+onMounted(()=>{load();timer=setInterval(load,3000)});onBeforeUnmount(()=>clearInterval(timer))
+const labels:Record<string,string>={sync_universe:'基金全集',sync_rankings:'基金排行',refresh_watchlist:'自选分析',refresh_fund:'单只基金'}
+</script>
+
+<template>
+  <div class="page">
+    <header class="page-header"><div><h1>数据状态</h1><p>公开数据同步在后台执行，读取失败时保留现有缓存。</p></div><div class="header-actions"><RouterLink class="button" to="/admin/users"><Users :size="16" />成员管理</RouterLink></div></header>
+    <div class="admin-actions">
+      <button class="sync-action" type="button" :disabled="Boolean(running)" @click="start('sync-universe')"><Database :size="20" /><span><strong>同步基金全集</strong><small>每周自动执行</small></span></button>
+      <button class="sync-action" type="button" :disabled="Boolean(running)" @click="start('sync-rankings')"><ListRestart :size="20" /><span><strong>同步基金排行</strong><small>工作日 22:30</small></span></button>
+      <button class="sync-action" type="button" :disabled="Boolean(running)" @click="start('refresh-watchlist')"><Star :size="20" /><span><strong>更新全部自选</strong><small>净值、持仓与模型</small></span></button>
+    </div>
+    <div v-if="error" class="error-banner">{{ error }}</div>
+    <section class="section"><div class="section-header"><h2>最近任务</h2><button class="icon-button table-icon" type="button" aria-label="刷新任务列表" @click="load"><RefreshCw :size="17" /></button></div>
+      <table class="data-table"><thead><tr><th>任务</th><th>状态</th><th>进度</th><th class="hide-mobile">消息</th><th>创建时间</th></tr></thead><tbody><tr v-for="job in jobs" :key="job.id"><td>{{ labels[job.jobType] || job.jobType }}</td><td><span class="status-text"><i class="status-dot" :class="job.status" />{{ job.status }}</span></td><td class="number">{{ job.progress }}%</td><td class="hide-mobile muted">{{ job.message || '—' }}</td><td>{{ date(job.createdAt) }}</td></tr></tbody></table>
+      <div v-if="!jobs.length" class="empty-state">暂无同步任务</div>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.admin-actions { display: grid; grid-template-columns: repeat(3,1fr); gap: 12px; padding: 16px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.sync-action { min-height: 76px; display: flex; align-items: center; gap: 12px; padding: 14px; text-align: left; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
+.sync-action:hover { border-color: var(--primary); }
+.sync-action svg { color: var(--primary); }
+.sync-action strong, .sync-action small { display: block; }
+.sync-action small { margin-top: 5px; color: var(--text-muted); }
+@media (max-width:700px){.admin-actions{grid-template-columns:1fr}.sync-action{min-height:62px}}
+</style>

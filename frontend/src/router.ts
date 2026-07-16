@@ -1,0 +1,33 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+import LoginView from '@/views/LoginView.vue'
+import AppShell from '@/layouts/AppShell.vue'
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
+    {
+      path: '/', component: AppShell,
+      children: [
+        { path: '', redirect: '/discover' },
+        { path: 'discover', name: 'discover', component: () => import('@/views/DiscoverView.vue') },
+        { path: 'funds/:code', name: 'fund-detail', component: () => import('@/views/FundDetailView.vue') },
+        { path: 'watchlist', name: 'watchlist', component: () => import('@/views/WatchlistView.vue') },
+        { path: 'compare', name: 'compare', component: () => import('@/views/CompareView.vue') },
+        { path: 'admin/data', name: 'admin-data', component: () => import('@/views/AdminDataView.vue'), meta: { admin: true } },
+        { path: 'admin/users', name: 'admin-users', component: () => import('@/views/AdminUsersView.vue'), meta: { admin: true } },
+      ],
+    },
+  ],
+})
+
+router.beforeEach(async (to) => {
+  const auth = useAuthStore()
+  if (!auth.initialized) await auth.bootstrap()
+  if (!to.meta.public && !auth.user) return { name: 'login', query: { next: to.fullPath } }
+  if (to.name === 'login' && auth.user) return { name: 'discover' }
+  if (to.meta.admin && !auth.isAdmin) return { name: 'discover' }
+})
+
+export default router

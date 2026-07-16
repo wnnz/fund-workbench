@@ -1,0 +1,143 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { ArrowLeft, BookmarkPlus, Check, RefreshCw } from '@lucide/vue'
+import { useRoute } from 'vue-router'
+import { ApiError, get, post, put } from '@/api/client'
+import ModelPanel from '@/components/ModelPanel.vue'
+import NavChart from '@/components/NavChart.vue'
+import type { AnalysisPayload, Fund, HoldingsPayload, NavPoint, SyncJob } from '@/types'
+import { amount, date, decimal, percent, returnClass } from '@/utils/format'
+
+const route = useRoute()
+const code = computed(() => String(route.params.code))
+const fund = ref<Fund | null>(null)
+const nav = ref<NavPoint[]>([])
+const analysis = ref<AnalysisPayload>({})
+const holdings = ref<HoldingsPayload>({ holdings: [], industries: [] })
+const loading = ref(true)
+const refreshing = ref(false)
+const error = ref('')
+
+async function load() {
+  loading.value = true; error.value = ''
+  try {
+    const [fundResponse, navResponse, analysisResponse, holdingsResponse] = await Promise.all([
+      get<Fund>(`/api/funds/${code.value}`), get<NavPoint[]>(`/api/funds/${code.value}/nav`), get<AnalysisPayload>(`/api/funds/${code.value}/analysis`), get<HoldingsPayload>(`/api/funds/${code.value}/holdings`),
+    ])
+    fund.value = fundResponse.data; nav.value = navResponse.data ?? []; analysis.value = analysisResponse.data ?? {}; holdings.value = holdingsResponse.data ?? { holdings: [], industries: [] }
+  } catch (reason) { error.value = reason instanceof ApiError ? reason.message : '基金详情加载失败' }
+  finally { loading.value = false }
+}
+onMounted(load)
+
+async function addWatchlist() {
+  if (!fund.value) return
+  await put(`/api/me/watchlist/${fund.value.code}`, { alipayConfirmed: true, note: '已在支付宝确认可买' })
+  fund.value.watchlist = { alipayConfirmedAt: new Date().toISOString(), note: '已在支付宝确认可买' }
+}
+
+async function refresh() {
+  refreshing.value = true; error.value = ''
+  try {
+    const job = (await post<SyncJob>(`/api/funds/${code.value}/refresh`)).data
+    for (let attempt = 0; attempt < 120; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      const current = (await get<SyncJob>(`/api/jobs/${job.id}`)).data
+      if (current.status === 'completed') { await load(); return }
+      if (current.status === 'failed') throw new Error(current.message || '刷新失败')
+    }
+    throw new Error('刷新超时，请稍后再查看')
+  } catch (reason) { error.value = reason instanceof Error ? reason.message : '刷新失败' }
+  finally { refreshing.value = false }
+}
+
+const metrics = computed(() => analysis.value.analysis?.metrics)
+</script>
+
+<template>
+  <div class="page">
+    <div v-if="loading" class="empty-state" role="status"><span class="spinner" />正在准备基金分析</div>
+    <template v-else-if="fund">
+      <header class="page-header fund-header">
+        <div>
+          <RouterLink class="back-link" to="/discover"><ArrowLeft :size="16" />返回基金列表</RouterLink>
+          <h1>{{ fund.name }}</h1>
+          <p>{{ fund.code }} · {{ fund.category }} · {{ fund.fundCompany || '基金公司待同步' }}</p>
+        </div>
+        <div class="header-actions">
+          <button class="button" type="button" :disabled="Boolean(fund.watchlist)" @click="addWatchlist"><Check v-if="fund.watchlist" :size="16" /><BookmarkPlus v-else :size="16" />{{ fund.watchlist ? '支付宝已确认' : '确认支付宝可买' }}</button>
+          <button class="button primary" type="button" :disabled="refreshing" @click="refresh"><RefreshCw :size="16" :class="{ rotating: refreshing }" />{{ refreshing ? '分析更新中' : '刷新分析' }}</button>
+        </div>
+      </header>
+      <div v-if="error" class="error-banner" role="alert">{{ error }}</div>
+
+      <div class="metric-strip">
+        <div class="metric"><label>近1年收益</label><strong :class="returnClass(metrics?.return1y)">{{ percent(metrics?.return1y) }}</strong></div>
+        <div class="metric"><label>近3年收益</label><strong :class="returnClass(metrics?.return3y)">{{ percent(metrics?.return3y) }}</strong></div>
+        <div class="metric"><label>最大回撤</label><strong class="negative">{{ percent(metrics?.maxDrawdown) }}</strong></div>
+        <div class="metric"><label>年化波动</label><strong>{{ percent(metrics?.annualizedVolatility) }}</strong></div>
+        <div class="metric"><label>Sharpe</label><strong>{{ decimal(metrics?.sharpe) }}</strong></div>
+        <div class="metric"><label>同类研究分</label><strong>{{ metrics && analysis.analysis?.researchScore !== undefined ? decimal(analysis.analysis.researchScore, 1) : '—' }}</strong></div>
+      </div>
+
+      <section class="section">
+        <div class="section-header"><div><h2>净值与回撤</h2><span class="source-line">数据源 {{ fund.source }} · 截止 {{ date(metrics?.lastDate || fund.dataAsOf) }}</span></div></div>
+        <NavChart v-if="nav.length" :points="nav" :name="fund.name" />
+        <div v-else class="empty-state">暂无净值数据，点击“刷新分析”获取。</div>
+      </section>
+
+      <section class="section section-grid">
+        <div>
+          <div class="section-header"><h2>20日概率模型</h2><span class="source-line">{{ analysis.model?.trainedThrough ? `训练截止 ${analysis.model.trainedThrough}` : '' }}</span></div>
+          <ModelPanel :model="analysis.model" />
+        </div>
+        <div>
+          <div class="section-header"><h2>基金资料</h2></div>
+          <dl class="definition-list">
+            <div><dt>基金经理</dt><dd>{{ fund.manager || '待同步' }}</dd></div>
+            <div><dt>成立日期</dt><dd>{{ date(fund.establishedOn) }}</dd></div>
+            <div><dt>最新规模</dt><dd>{{ amount(fund.latestSize, '亿元') }}</dd></div>
+            <div><dt>业绩基准</dt><dd>{{ fund.benchmark || '未披露或待同步' }}</dd></div>
+            <div><dt>支付宝状态</dt><dd>{{ fund.watchlist?.alipayConfirmedAt ? `用户确认于 ${date(fund.watchlist.alipayConfirmedAt)}` : '未确认' }}</dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-header"><div><h2>定期报告持仓</h2><span class="source-line">披露持仓存在季度滞后，不代表当前实时仓位。</span></div></div>
+        <div v-if="holdings.industries.length" class="industry-allocation">
+          <h3>行业配置</h3>
+          <div v-for="item in holdings.industries.slice(0, 8)" :key="`${item.asOf}-${item.industry}`" class="industry-row">
+            <span>{{ item.industry }}</span><div><i :style="{ width: `${Math.min(100, (item.weight ?? 0) * 100)}%` }" /></div><strong>{{ percent(item.weight) }}</strong>
+          </div>
+        </div>
+        <table v-if="holdings.holdings.length" class="data-table holdings-table">
+          <thead><tr><th>排名</th><th>证券</th><th>报告期</th><th>占净值</th><th class="hide-mobile">持仓市值（万元）</th></tr></thead>
+          <tbody><tr v-for="item in holdings.holdings.slice(0, 20)" :key="`${item.reportPeriod}-${item.securityCode}`"><td>{{ item.positionRank }}</td><td><strong>{{ item.securityName }}</strong><br><small class="muted">{{ item.securityCode }}</small></td><td>{{ item.reportPeriod }}</td><td>{{ percent(item.weight) }}</td><td class="hide-mobile number">{{ amount(item.marketValue) }}</td></tr></tbody>
+        </table>
+        <div v-else class="empty-state">当前没有可用的持仓披露数据</div>
+      </section>
+      <p class="research-disclaimer">所有分析仅用于基金研究。实验概率、历史排名和持仓披露均不构成投资建议或收益保证。</p>
+    </template>
+    <div v-else class="empty-state">{{ error || '未找到基金' }}</div>
+  </div>
+</template>
+
+<style scoped>
+.fund-header h1 { margin-top: 10px; }
+.back-link { display: inline-flex; align-items: center; gap: 5px; color: var(--text-muted); text-decoration: none; font-size: 13px; }
+.back-link:hover { color: var(--primary); }
+.definition-list { margin: 0; display: grid; }
+.definition-list div { display: grid; grid-template-columns: 86px 1fr; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--border); }
+.definition-list dt { color: var(--text-muted); }
+.definition-list dd { margin: 0; overflow-wrap: anywhere; }
+.research-disclaimer { margin: 16px 0 0; color: var(--text-muted); font-size: 12px; }
+.rotating { animation: spin .8s linear infinite; }
+.industry-allocation { max-width: 760px; margin-bottom: 22px; }
+.industry-allocation h3 { margin: 0 0 12px; font-size: 14px; }
+.industry-row { display: grid; grid-template-columns: minmax(130px, 220px) minmax(100px, 1fr) 64px; gap: 10px; align-items: center; min-height: 30px; font-size: 13px; }
+.industry-row > div { height: 7px; background: #e3e7e3; }
+.industry-row i { display: block; height: 100%; background: var(--series-third); }
+.industry-row strong { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 700px) { .industry-row { grid-template-columns: 110px minmax(80px,1fr) 58px; } }
+</style>
