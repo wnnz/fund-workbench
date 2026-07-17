@@ -141,7 +141,7 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) startSync(w http.ResponseWriter, r *http.Request) {
 	jobType := strings.ReplaceAll(chi.URLParam(r, "type"), "-", "_")
-	allowed := map[string]bool{"sync_universe": true, "sync_rankings": true, "refresh_watchlist": true, "refresh_advice_candidates": true}
+	allowed := map[string]bool{"sync_universe": true, "sync_rankings": true, "refresh_watchlist": true, "refresh_advice_candidates": true, "refresh_all_funds": true}
 	if !allowed[jobType] {
 		writeError(w, 400, "invalid_job", "不支持的同步任务")
 		return

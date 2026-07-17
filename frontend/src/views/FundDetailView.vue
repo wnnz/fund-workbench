@@ -17,6 +17,7 @@ const holdings = ref<HoldingsPayload>({ holdings: [], industries: [] })
 const insights = ref<FundInsights>({ holdingChanges: { periods: [], changes: [] }, modelHistory: [] })
 const loading = ref(true)
 const refreshing = ref(false)
+const autoRefreshing = ref(false)
 const error = ref('')
 
 async function load() {
@@ -38,12 +39,28 @@ async function load() {
   } catch (reason) { error.value = reason instanceof ApiError ? reason.message : '基金详情加载失败' }
   finally { loading.value = false }
 }
-onMounted(load)
+
+function needsAutoRefresh() {
+  if (!fund.value || !analysis.value.analysis || nav.value.length === 0) return true
+  const lastDate = analysis.value.analysis.metrics?.lastDate || analysis.value.analysis.asOf
+  const timestamp = lastDate ? Date.parse(lastDate) : Number.NaN
+  return !Number.isFinite(timestamp) || Date.now() - timestamp > 10 * 24 * 60 * 60 * 1000
+}
+
+async function initialize() {
+  await load()
+  if (!error.value && needsAutoRefresh()) {
+    autoRefreshing.value = true
+    try { await refresh() }
+    finally { autoRefreshing.value = false }
+  }
+}
+onMounted(initialize)
 
 async function addWatchlist() {
   if (!fund.value) return
-  await put(`/api/me/watchlist/${fund.value.code}`, { alipayConfirmed: true, note: '已在支付宝确认可买' })
-  fund.value.watchlist = { alipayConfirmedAt: new Date().toISOString(), note: '已在支付宝确认可买' }
+  await put(`/api/me/watchlist/${fund.value.code}`, { alipayConfirmed: true, note: '' })
+  fund.value.watchlist = { alipayConfirmedAt: new Date().toISOString() }
 }
 
 async function refresh() {
@@ -75,7 +92,7 @@ const metrics = computed(() => analysis.value.analysis?.metrics)
         </div>
         <div class="header-actions">
           <button class="button" type="button" :disabled="Boolean(fund.watchlist)" @click="addWatchlist"><Check v-if="fund.watchlist" :size="16" /><BookmarkPlus v-else :size="16" />{{ fund.watchlist ? '支付宝已确认' : '确认支付宝可买' }}</button>
-          <button class="button primary" type="button" :disabled="refreshing" @click="refresh"><RefreshCw :size="16" :class="{ rotating: refreshing }" />{{ refreshing ? '分析更新中' : '刷新分析' }}</button>
+          <button class="button primary" type="button" :disabled="refreshing" @click="refresh"><RefreshCw :size="16" :class="{ rotating: refreshing }" />{{ refreshing ? (autoRefreshing ? '自动分析中' : '分析更新中') : '刷新分析' }}</button>
         </div>
       </header>
       <div v-if="error" class="error-banner" role="alert">{{ error }}</div>
@@ -92,7 +109,7 @@ const metrics = computed(() => analysis.value.analysis?.metrics)
       <section class="section">
         <div class="section-header"><div><h2>净值与回撤</h2><span class="source-line">数据源 {{ fund.source }} · 截止 {{ date(metrics?.lastDate || fund.dataAsOf) }}</span></div></div>
         <NavChart v-if="nav.length" :points="nav" :name="fund.name" />
-        <div v-else class="empty-state">暂无净值数据，点击“刷新分析”获取。</div>
+        <div v-else class="empty-state">{{ refreshing ? '正在自动获取净值与分析数据' : '暂无净值数据' }}</div>
       </section>
       <section v-if="metrics" class="section"><div class="section-header"><div><h2>滚动收益与回撤周期</h2><span class="source-line">滚动1年收益用于观察不同买入时点的历史体验。</span></div></div><div class="metric-strip compact-metrics"><div class="metric"><label>滚动1年最差</label><strong>{{percent(metrics.rolling1yMin)}}</strong></div><div class="metric"><label>滚动1年中位</label><strong>{{percent(metrics.rolling1yMedian)}}</strong></div><div class="metric"><label>滚动1年最好</label><strong>{{percent(metrics.rolling1yMax)}}</strong></div><div class="metric"><label>当前回撤</label><strong>{{percent(metrics.currentDrawdown)}}</strong></div><div class="metric"><label>最长回撤周期</label><strong>{{metrics.longestDrawdownDays||0}} 天</strong></div><div class="metric"><label>90日正收益比例</label><strong>{{percent(metrics.positive90dRatio)}}</strong></div></div></section>
       <section class="section" v-if="insights.holdingChanges.changes.length">
@@ -154,7 +171,7 @@ const metrics = computed(() => analysis.value.analysis?.metrics)
 .industry-allocation { max-width: 760px; margin-bottom: 22px; }
 .industry-allocation h3 { margin: 0 0 12px; font-size: 14px; }
 .industry-row { display: grid; grid-template-columns: minmax(130px, 220px) minmax(100px, 1fr) 64px; gap: 10px; align-items: center; min-height: 30px; font-size: 13px; }
-.industry-row > div { height: 7px; background: #e3e7e3; }
+.industry-row > div { height: 7px; background: #e4e5e7; }
 .industry-row i { display: block; height: 100%; background: var(--series-third); }
 .industry-row strong { text-align: right; font-variant-numeric: tabular-nums; }
 .change-badge{display:inline-block;padding:3px 7px;border-radius:10px;background:var(--surface-muted);font-size:12px}.change-badge.new,.change-badge.increased{color:var(--positive);background:#fff1ef}.change-badge.exited,.change-badge.decreased{color:var(--primary);background:var(--primary-soft)}

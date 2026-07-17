@@ -2,6 +2,33 @@ package store
 
 import "context"
 
+func (s *Store) ListFundCodesForDeepAnalysis(ctx context.Context, freshnessDays int) ([]string, error) {
+	if freshnessDays < 1 {
+		freshnessDays = 7
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT f.code
+		FROM funds f
+		WHERE NOT EXISTS (
+			SELECT 1 FROM analysis_snapshots a
+			WHERE a.fund_id=f.id AND a.created_at>=NOW()-($1 * INTERVAL '1 day')
+		)
+		ORDER BY f.code`, freshnessDays)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []string{}
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return nil, err
+		}
+		result = append(result, code)
+	}
+	return result, rows.Err()
+}
+
 func (s *Store) ListAnalysisCandidateCodes(ctx context.Context, perCategory int) ([]string, error) {
 	if perCategory < 1 || perCategory > 10 {
 		perCategory = 5

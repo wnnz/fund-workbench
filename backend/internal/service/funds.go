@@ -56,16 +56,21 @@ func (s *FundService) SyncRankings(ctx context.Context, progress func(int, strin
 }
 
 func (s *FundService) RefreshFund(ctx context.Context, code string, progress func(int, string)) error {
+	_, err := s.refreshFund(ctx, code, progress, true)
+	return err
+}
+
+func (s *FundService) refreshFund(ctx context.Context, code string, progress func(int, string), recalculateScore bool) (string, error) {
 	id, err := s.Store.FundIDByCode(ctx, code)
 	if errors.Is(err, store.ErrNotFound) {
 		progress(5, "基金尚未入库，正在同步基金全集")
 		if err = s.SyncUniverse(ctx, func(int, string) {}); err != nil {
-			return err
+			return "", err
 		}
 		id, err = s.Store.FundIDByCode(ctx, code)
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	progress(12, "正在更新基金资料")
 	category := "其他"
@@ -73,16 +78,16 @@ func (s *FundService) RefreshFund(ctx context.Context, code string, progress fun
 		category = profile.Category
 		fund := domain.Fund{Code: code, Name: profile.Name, FamilyKey: provider.FamilyKey(profile.Name), Category: profile.Category, FundCompany: profile.FundCompany, Manager: profile.Manager, EstablishedOn: profile.EstablishedOn, LatestSize: profile.LatestSize, Benchmark: profile.Benchmark, Fees: profile.Fees, Source: s.Provider.Name()}
 		if _, err = s.Store.UpsertFunds(ctx, []domain.Fund{fund}); err != nil {
-			return err
+			return category, err
 		}
 	}
 	progress(28, "正在更新历史净值")
 	points, err := s.Provider.NAV(ctx, code)
 	if err != nil {
-		return err
+		return category, err
 	}
 	if err = s.Store.UpsertNav(ctx, id, points); err != nil {
-		return err
+		return category, err
 	}
 	progress(64, "正在更新季度持仓")
 	for _, year := range []int{time.Now().Year(), time.Now().Year() - 1} {
@@ -97,11 +102,13 @@ func (s *FundService) RefreshFund(ctx context.Context, code string, progress fun
 	analysis := domain.AnalysisSnapshot{AsOf: points[len(points)-1].Date, Metrics: analytics.CalculateMetrics(points), Coverage: "deep", Source: s.Provider.Name(), ScoreComponents: map[string]float64{}}
 	model := analytics.Predict20Day(points, time.Now())
 	if err = s.Store.SaveAnalysis(ctx, id, analysis, model); err != nil {
-		return err
+		return category, err
 	}
-	_ = s.RecalculateCategoryScores(ctx, category)
+	if recalculateScore {
+		_ = s.RecalculateCategoryScores(ctx, category)
+	}
 	progress(100, "基金分析已更新")
-	return nil
+	return category, nil
 }
 
 func (s *FundService) RecalculateCategoryScores(ctx context.Context, category string) error {
@@ -159,4 +166,52 @@ func (s *FundService) RefreshAdviceCandidates(ctx context.Context, progress func
 		return fmt.Errorf("候选基金分析全部失败")
 	}
 	return nil
+}
+
+func (s *FundService) RefreshAllFunds(ctx context.Context, progress func(int, string)) error {
+	codes, err := s.Store.ListFundCodesForDeepAnalysis(ctx, 7)
+	if err != nil {
+		return err
+	}
+	if len(codes) == 0 {
+		progress(100, "所有基金均已在7天内完成深度分析")
+		return nil
+	}
+	succeeded, failed := 0, 0
+	dirtyCategories := map[string]bool{}
+	for index, code := range codes {
+		category, refreshErr := s.refreshFund(ctx, code, func(int, string) {}, false)
+		if refreshErr != nil {
+			failed++
+		} else {
+			succeeded++
+			if category != "" && category != "其他" {
+				dirtyCategories[category] = true
+			}
+		}
+		if succeeded > 0 && succeeded%25 == 0 {
+			s.recalculateCategories(ctx, dirtyCategories)
+			dirtyCategories = map[string]bool{}
+		}
+		if index%5 == 0 || index == len(codes)-1 {
+			progress(int(float64(index+1)/float64(len(codes))*100), fmt.Sprintf("已处理 %d/%d，成功 %d，失败 %d", index+1, len(codes), succeeded, failed))
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	s.recalculateCategories(ctx, dirtyCategories)
+	if succeeded == 0 {
+		return fmt.Errorf("全部 %d 只基金分析失败", failed)
+	}
+	progress(100, fmt.Sprintf("全量分析完成，成功 %d，失败 %d；再次运行可重试失败基金", succeeded, failed))
+	return nil
+}
+
+func (s *FundService) recalculateCategories(ctx context.Context, categories map[string]bool) {
+	for category := range categories {
+		_ = s.RecalculateCategoryScores(ctx, category)
+	}
 }

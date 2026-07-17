@@ -39,7 +39,7 @@ onMounted(load)
 
 <style scoped>
 .create-user-form { display: grid; grid-template-columns: repeat(4,minmax(150px,1fr)) auto; gap: 10px; align-items: end; padding: 16px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-.row-actions{display:flex;gap:6px}.modal-backdrop{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:20px;background:#24312b66}.edit-card{width:min(520px,100%);display:grid;gap:14px;padding:22px;background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:0 24px 70px #1f2c2733}.edit-card .field{min-width:0}.edit-card small{color:var(--text-muted)}.form-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
+.row-actions{display:flex;gap:6px}.modal-backdrop{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:20px;background:#25282d66}.edit-card{width:min(520px,100%);display:grid;gap:14px;padding:22px;background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:0 24px 70px #20232933}.edit-card .field{min-width:0}.edit-card small{color:var(--text-muted)}.form-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
 @media (max-width:1000px){.create-user-form{grid-template-columns:repeat(2,1fr)}}
 @media (max-width:700px){.create-user-form{grid-template-columns:1fr}.create-user-form .button{width:100%}}
 </style>

@@ -33,7 +33,7 @@ func (j *JobManager) Enqueue(ctx context.Context, jobType string, payload map[st
 
 func (j *JobManager) run(job domain.SyncJob) {
 	j.mu.Lock()
-	if len(j.running) > 0 {
+	if j.hasConflict(job.JobType) {
 		j.mu.Unlock()
 		_ = j.store.UpdateJob(context.Background(), job.ID, "failed", 0, "同类任务正在运行")
 		return
@@ -41,7 +41,11 @@ func (j *JobManager) run(job domain.SyncJob) {
 	j.running[job.JobType] = true
 	j.mu.Unlock()
 	defer func() { j.mu.Lock(); delete(j.running, job.JobType); j.mu.Unlock() }()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	timeout := 30 * time.Minute
+	if job.JobType == "refresh_all_funds" {
+		timeout = 7 * 24 * time.Hour
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	if err := j.store.UpdateJob(ctx, job.ID, "running", 1, "任务开始"); err != nil {
 		slog.Error("mark job running", "job", job.ID, "error", err)
@@ -62,6 +66,8 @@ func (j *JobManager) run(job domain.SyncJob) {
 		err = j.funds.RefreshWatchlist(ctx, progress)
 	case "refresh_advice_candidates":
 		err = j.funds.RefreshAdviceCandidates(ctx, progress)
+	case "refresh_all_funds":
+		err = j.funds.RefreshAllFunds(ctx, progress)
 	case "refresh_fund":
 		code, _ := job.Payload["code"].(string)
 		if code == "" {
@@ -82,4 +88,16 @@ func (j *JobManager) run(job domain.SyncJob) {
 	if err := j.store.UpdateJob(context.Background(), job.ID, "completed", 100, "任务完成"); err != nil {
 		slog.Error("mark job completed", "job", job.ID, "error", err)
 	}
+}
+
+func (j *JobManager) hasConflict(jobType string) bool {
+	if jobType == "sync_universe" || jobType == "sync_rankings" {
+		return j.running[jobType]
+	}
+	for runningType := range j.running {
+		if runningType != "sync_universe" && runningType != "sync_rankings" {
+			return true
+		}
+	}
+	return false
 }
