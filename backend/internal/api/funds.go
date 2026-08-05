@@ -83,6 +83,28 @@ func (s *Server) getNav(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, points, &meta{Source: fund.Source, DataAsOf: formatTime(asOf), Freshness: freshness(asOf), Coverage: "history"})
 }
+func (s *Server) getConditionalAnalysis(w http.ResponseWriter, r *http.Request) {
+	fund, err := s.store.GetFund(r.Context(), currentUser(r).ID, chi.URLParam(r, "code"))
+	if err != nil {
+		mapStoreError(w, err)
+		return
+	}
+	points, err := s.store.GetNav(r.Context(), fund.ID, nil)
+	if err != nil {
+		mapStoreError(w, err)
+		return
+	}
+	result := analytics.CalculateConditionalAnalysis(points)
+	result.BenchmarkName = fund.Benchmark
+	if strings.TrimSpace(fund.Benchmark) != "" {
+		result.BenchmarkHistoryStatus = "unavailable"
+	}
+	var asOf *time.Time
+	if len(points) > 0 {
+		asOf = &points[len(points)-1].Date
+	}
+	writeJSON(w, 200, result, &meta{Source: fund.Source, DataAsOf: formatTime(asOf), Freshness: freshness(asOf), Coverage: "conditional_history"})
+}
 func (s *Server) getHoldings(w http.ResponseWriter, r *http.Request) {
 	fund, err := s.store.GetFund(r.Context(), currentUser(r).ID, chi.URLParam(r, "code"))
 	if err != nil {

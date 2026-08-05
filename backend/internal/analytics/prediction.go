@@ -8,11 +8,11 @@ import (
 	"fundanalysis/backend/internal/domain"
 )
 
-const ModelVersion = "logistic-20d-v1"
+const ModelVersion = "logistic-20d-v2"
 const predictionHorizon = 20
 
-var featureNames = []string{"ret_5", "ret_20", "ret_60", "ret_120", "ma_gap_20", "ma_gap_60", "vol_20", "vol_60", "drawdown_60", "drawdown_120", "trend_slope_60", "trend_r2_60"}
-var featureLabels = map[string]string{"ret_5": "近5日动量", "ret_20": "近20日动量", "ret_60": "近60日动量", "ret_120": "近120日动量", "ma_gap_20": "20日均线偏离", "ma_gap_60": "60日均线偏离", "vol_20": "20日波动", "vol_60": "60日波动", "drawdown_60": "60日回撤位置", "drawdown_120": "120日回撤位置", "trend_slope_60": "60日趋势斜率", "trend_r2_60": "趋势稳定度"}
+var featureNames = []string{"ret_1", "ret_5", "ret_20", "ret_60", "ret_120", "down_ratio_20", "signed_streak", "ma_gap_20", "ma_gap_60", "vol_20", "vol_60", "vol_ratio_20_60", "drawdown_60", "drawdown_120", "trend_slope_60", "trend_r2_60"}
+var featureLabels = map[string]string{"ret_1": "单日反转", "ret_5": "近5日动量", "ret_20": "近20日动量", "ret_60": "近60日动量", "ret_120": "近120日动量", "down_ratio_20": "20日下跌频率", "signed_streak": "连续涨跌", "ma_gap_20": "20日均线偏离", "ma_gap_60": "60日均线偏离", "vol_20": "20日波动", "vol_60": "60日波动", "vol_ratio_20_60": "波动状态变化", "drawdown_60": "60日回撤位置", "drawdown_120": "120日回撤位置", "trend_slope_60": "60日趋势斜率", "trend_r2_60": "趋势稳定度"}
 
 type featureRow struct {
 	Date      time.Time
@@ -119,12 +119,34 @@ func Predict20Day(points []domain.NavPoint, today time.Time) domain.ModelResult 
 	return result
 }
 
-func calibrationBuckets(labels []int,predictions []float64)[]domain.CalibrationBucket{result:=[]domain.CalibrationBucket{};for bucket:=0;bucket<5;bucket++{from,to:=float64(bucket)/5,float64(bucket+1)/5;sumPrediction,sumObserved,count:=0.0,0.0,0;for i,prediction:=range predictions{if prediction>=from&&(prediction<to||bucket==4&&prediction<=to){sumPrediction+=prediction;sumObserved+=float64(labels[i]);count++}};if count>0{result=append(result,domain.CalibrationBucket{From:from,To:to,Predicted:sumPrediction/float64(count),Observed:sumObserved/float64(count),Count:count})}};return result}
+func calibrationBuckets(labels []int, predictions []float64) []domain.CalibrationBucket {
+	result := []domain.CalibrationBucket{}
+	for bucket := 0; bucket < 5; bucket++ {
+		from, to := float64(bucket)/5, float64(bucket+1)/5
+		sumPrediction, sumObserved, count := 0.0, 0.0, 0
+		for i, prediction := range predictions {
+			if prediction >= from && (prediction < to || bucket == 4 && prediction <= to) {
+				sumPrediction += prediction
+				sumObserved += float64(labels[i])
+				count++
+			}
+		}
+		if count > 0 {
+			result = append(result, domain.CalibrationBucket{From: from, To: to, Predicted: sumPrediction / float64(count), Observed: sumObserved / float64(count), Count: count})
+		}
+	}
+	return result
+}
 
 func buildFeatures(obs []Observation) []featureRow {
 	result := make([]featureRow, 0, len(obs))
 	for i := 120; i < len(obs); i++ {
-		x := []float64{ret(obs, i, 5), ret(obs, i, 20), ret(obs, i, 60), ret(obs, i, 120), maGap(obs, i, 20), maGap(obs, i, 60), volatility(obs, i, 20), volatility(obs, i, 60), drawdownAt(obs, i, 60), drawdownAt(obs, i, 120)}
+		vol20, vol60 := volatility(obs, i, 20), volatility(obs, i, 60)
+		volRatio := 0.0
+		if vol60 > 1e-9 {
+			volRatio = vol20/vol60 - 1
+		}
+		x := []float64{ret(obs, i, 1), ret(obs, i, 5), ret(obs, i, 20), ret(obs, i, 60), ret(obs, i, 120), downDayRatio(obs, i, 20), signedStreak(obs, i), maGap(obs, i, 20), maGap(obs, i, 60), vol20, vol60, volRatio, drawdownAt(obs, i, 60), drawdownAt(obs, i, 120)}
 		slope, r2 := trend(obs, i, 60)
 		x = append(x, slope, r2)
 		row := featureRow{Date: obs[i].Date, X: x}
@@ -140,6 +162,33 @@ func buildFeatures(obs []Observation) []featureRow {
 	return result
 }
 func ret(obs []Observation, i, n int) float64 { return obs[i].Value/obs[i-n].Value - 1 }
+func downDayRatio(obs []Observation, i, n int) float64 {
+	down := 0
+	for j := i - n + 1; j <= i; j++ {
+		if obs[j].Value < obs[j-1].Value {
+			down++
+		}
+	}
+	return float64(down) / float64(n)
+}
+func signedStreak(obs []Observation, i int) float64 {
+	if i == 0 || obs[i].Value == obs[i-1].Value {
+		return 0
+	}
+	direction := 1.0
+	if obs[i].Value < obs[i-1].Value {
+		direction = -1
+	}
+	length := 0
+	for j := i; j > 0 && length < 10; j-- {
+		change := obs[j].Value - obs[j-1].Value
+		if change == 0 || change*direction <= 0 {
+			break
+		}
+		length++
+	}
+	return direction * float64(length)
+}
 func maGap(obs []Observation, i, n int) float64 {
 	sum := 0.0
 	for j := i - n + 1; j <= i; j++ {

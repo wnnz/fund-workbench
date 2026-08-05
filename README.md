@@ -12,9 +12,8 @@
 ## 环境要求
 
 - Windows PowerShell 7
-- Go 1.26+
-- Node.js 22+ 与 pnpm 10+
-- PostgreSQL 18，默认监听 `127.0.0.1:5432`
+- Docker Desktop
+- 开发模式另需 Go 1.26+、Node.js 22+ 与 pnpm 10+
 
 ## 首次安装
 
@@ -23,7 +22,7 @@ cd D:\Dev\基金分析系统
 .\scripts\setup.ps1
 ```
 
-`setup.ps1` 会安全提示输入 PostgreSQL 管理员密码和应用数据库密码，创建 `fund_app`、`fund_analysis` 及本地 `.env`。密码不会写入仓库。
+`setup.ps1` 会生成本地 `.env`、公共 PostgreSQL 管理员配置，然后启动公共数据库和 FundWorkbench 应用。密码不会写入仓库。
 
 启动系统后进入 `/register` 注册账号。数据库中的第一个注册用户会自动成为管理员，后续注册用户默认为普通成员。首用户判定在数据库事务中串行执行，不会因并发注册产生多个初始管理员。`scripts\create-admin.ps1` 仅用于无法通过网页完成初始化时的恢复操作。
 
@@ -33,15 +32,17 @@ cd D:\Dev\基金分析系统
 .\scripts\dev.ps1
 ```
 
-前端为 `http://127.0.0.1:5173`，API 为 `http://127.0.0.1:8080`。
+前端为 `http://127.0.0.1:5173`，API 为 `http://127.0.0.1:50007`。
 
-生产式本地运行：
+Docker 运行：
 
 ```powershell
 .\scripts\start.ps1
 ```
 
-同机访问 `http://127.0.0.1:8080`。局域网设备使用主机 IPv4 地址和端口 `8080`；如 Windows 防火墙阻止访问，以管理员身份运行 `scripts\open-firewall.ps1`。
+`start.ps1` 会先启动独立的 `shared-postgres`，幂等创建应用账号和数据库，再构建并启动 FundWorkbench 应用。公共 PostgreSQL 使用 `pgvector` PostgreSQL 18，可同时承载普通数据库和向量数据库。所有容器均使用 `restart: unless-stopped`，Docker Desktop 启动后会自动恢复运行。同机访问 `http://127.0.0.1:50007`。
+
+需要局域网访问时，将 `.env` 中的 `APP_BIND_ADDRESS` 改为 `0.0.0.0`，然后重新运行 `scripts\start.ps1`；如 Windows 防火墙阻止访问，以管理员身份运行 `scripts\open-firewall.ps1`。公共 PostgreSQL 数据保存在命名卷 `shared-postgres-data` 中，各应用仍使用独立数据库和账号。
 
 ## 初始数据
 

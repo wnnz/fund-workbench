@@ -47,6 +47,7 @@ func (s *Server) Router() http.Handler {
 		protected.Get("/api/funds", s.listFunds)
 		protected.Get("/api/funds/{code}", s.getFund)
 		protected.Get("/api/funds/{code}/nav", s.getNav)
+		protected.Get("/api/funds/{code}/conditional-analysis", s.getConditionalAnalysis)
 		protected.Get("/api/funds/{code}/holdings", s.getHoldings)
 		protected.Get("/api/funds/{code}/analysis", s.getAnalysis)
 		protected.Post("/api/funds/{code}/refresh", s.refreshFund)

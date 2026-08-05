@@ -95,6 +95,52 @@ export interface NavPoint { date: string; unitNav?: number; accumNav?: number; d
 export interface Holding { reportPeriod: string; securityCode: string; securityName: string; positionRank: number; weight?: number; shares?: number; marketValue?: number; source: string }
 export interface IndustryAllocation { asOf: string; industry: string; weight?: number; marketValue?: number; source: string }
 
+export interface CostAdjustedOutcome {
+  costRate: number
+  upCount: number
+  upProbability?: number
+  probabilityLow?: number
+  probabilityHigh?: number
+  averageReturn?: number
+  medianReturn?: number
+  returnP10?: number
+  returnP90?: number
+}
+export interface ConditionalOutcome {
+  horizonDays: number
+  sampleCount: number
+  upCount: number
+  upProbability?: number
+  probabilityLow?: number
+  probabilityHigh?: number
+  averageReturn?: number
+  medianReturn?: number
+  returnP10?: number
+  returnP90?: number
+  averageGain?: number
+  averageLoss?: number
+  costScenarios: CostAdjustedOutcome[]
+}
+export interface ConsecutiveDownCondition { days: number; currentMatched: boolean; outcomes: ConditionalOutcome[] }
+export interface DrawdownCondition { threshold: number; currentMatched: boolean; outcomes: ConditionalOutcome[] }
+export interface ConditionalAnalysis {
+  asOf?: string
+  observationCount: number
+  entryLagDays: number
+  currentConsecutiveDownDays: number
+  currentDrawdown?: number
+  currentReturn5d?: number
+  currentReturn20d?: number
+  currentVolatility20d?: number
+  currentStreakReturn?: number
+  baseline: ConditionalOutcome[]
+  similarRegimes: ConditionalOutcome[]
+  consecutiveDown: ConsecutiveDownCondition[]
+  drawdowns: DrawdownCondition[]
+  benchmarkName?: string
+  benchmarkHistoryStatus: string
+}
+
 export interface FeatureContribution { feature: string; label: string; contribution: number }
 export interface CalibrationBucket { from:number;to:number;predicted:number;observed:number;count:number }
 export interface ModelResult {

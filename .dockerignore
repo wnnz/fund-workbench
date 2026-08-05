@@ -1,0 +1,10 @@
+.git
+.codegraph
+.runtime
+.env
+backend/bin
+backend/coverage.out
+frontend/dist
+frontend/node_modules
+playwright-report
+test-results

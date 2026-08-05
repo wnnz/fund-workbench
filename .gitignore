@@ -1,4 +1,5 @@
 .env
+.env.shared-postgres
 .idea/
 .vscode/
 backend/bin/

@@ -67,3 +67,27 @@ func TestPredict20DayRejectsStaleData(t *testing.T) {
 		t.Fatalf("expected stale_data, got %s", result.Status)
 	}
 }
+
+func TestBuildFeaturesIncludesShortTermReversalSignals(t *testing.T) {
+	items := make([]Observation, 0, 130)
+	start := time.Date(2025, 1, 2, 0, 0, 0, 0, time.UTC)
+	value := 100.0
+	for i := 0; i < 130; i++ {
+		value += 1
+		if i >= 127 {
+			value -= 3
+		}
+		items = append(items, Observation{Date: start.AddDate(0, 0, i), Value: value})
+	}
+	rows := buildFeatures(items)
+	latest := rows[len(rows)-1]
+	if got := latest.X[6]; got != -3 {
+		t.Fatalf("expected a three-day negative streak, got %.0f", got)
+	}
+	if got := latest.X[5]; got <= 0 || got > 1 {
+		t.Fatalf("unexpected down-day ratio %.4f", got)
+	}
+	if len(latest.X) != len(featureNames) {
+		t.Fatalf("feature values and names differ: %d != %d", len(latest.X), len(featureNames))
+	}
+}

@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"time"
@@ -25,8 +26,12 @@ type Config struct {
 
 func Load() (Config, error) {
 	_ = godotenv.Load(".env", "../.env", "../../.env")
+	databaseURL, err := databaseURL(os.Getenv("DATABASE_URL"), os.Getenv("APP_DATABASE_HOST"))
+	if err != nil {
+		return Config{}, err
+	}
 
-	port, err := strconv.Atoi(getenv("APP_PORT", "8080"))
+	port, err := strconv.Atoi(getenv("APP_PORT", "50007"))
 	if err != nil {
 		return Config{}, fmt.Errorf("APP_PORT must be a number: %w", err)
 	}
@@ -43,7 +48,7 @@ func Load() (Config, error) {
 		Environment:       getenv("APP_ENV", "development"),
 		Host:              getenv("APP_HOST", "0.0.0.0"),
 		Port:              port,
-		DatabaseURL:       os.Getenv("DATABASE_URL"),
+		DatabaseURL:       databaseURL,
 		SessionCookieName: getenv("SESSION_COOKIE_NAME", "fund_session"),
 		SessionTTL:        time.Duration(ttlHours) * time.Hour,
 		CookieSecure:      cookieSecure,
@@ -56,6 +61,21 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("DATABASE_URL is required; copy .env.example to .env and set the PostgreSQL password")
 	}
 	return cfg, nil
+}
+
+func databaseURL(value, hostOverride string) (string, error) {
+	if value == "" || hostOverride == "" {
+		return value, nil
+	}
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return "", fmt.Errorf("DATABASE_URL is invalid: %w", err)
+	}
+	if parsed.Scheme != "postgres" && parsed.Scheme != "postgresql" {
+		return "", fmt.Errorf("DATABASE_URL must use the postgres or postgresql scheme")
+	}
+	parsed.Host = hostOverride
+	return parsed.String(), nil
 }
 
 func (c Config) Address() string {

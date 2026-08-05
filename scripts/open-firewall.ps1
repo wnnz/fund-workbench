@@ -1,4 +1,4 @@
-param([int]$Port = 8080)
+param([int]$Port = 50007)
 
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)

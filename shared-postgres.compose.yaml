@@ -1,0 +1,32 @@
+name: shared-infrastructure
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.5-pg18
+    container_name: shared-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: shared_admin
+      POSTGRES_PASSWORD: ${SHARED_POSTGRES_PASSWORD:?SHARED_POSTGRES_PASSWORD must be set}
+      POSTGRES_DB: postgres
+      TZ: ${SYNC_TIMEZONE:-Asia/Shanghai}
+    ports:
+      - "127.0.0.1:${SHARED_POSTGRES_PORT:-55432}:5432"
+    volumes:
+      - shared-postgres-data:/var/lib/postgresql
+    networks:
+      - shared-postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shared_admin -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+volumes:
+  shared-postgres-data:
+    name: shared-postgres-data
+
+networks:
+  shared-postgres:
+    name: shared-postgres

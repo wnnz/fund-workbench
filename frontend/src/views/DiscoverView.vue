@@ -38,8 +38,8 @@ onMounted(()=>{load();loadScreens()})
 
 async function add(fund: Fund) {
   try {
-    await put(`/api/me/watchlist/${fund.code}`, { alipayConfirmed: true, note: '已在支付宝确认可买' })
-    fund.watchlist = { alipayConfirmedAt: new Date().toISOString(), note: '已在支付宝确认可买' }
+    await put(`/api/me/watchlist/${fund.code}`, { alipayConfirmed: true, note: '' })
+    fund.watchlist = { alipayConfirmedAt: new Date().toISOString() }
   } catch (reason) { error.value = reason instanceof ApiError ? reason.message : '加入自选失败' }
 }
 
