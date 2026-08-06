@@ -24,7 +24,7 @@ func (s *Store) CreateUser(ctx context.Context, username, displayName, passwordH
 	if role != "admin" && role != "member" {
 		return domain.User{}, fmt.Errorf("invalid role")
 	}
-	user := domain.User{ID: uuid.NewString(), Username: username, DisplayName: displayName, Role: role, Active: true}
+	user := domain.User{ID: uuid.NewString(), Username: username, DisplayName: displayName, Role: role, Active: true, RiskProfile: domain.RiskBalanced}
 	err := s.db.QueryRowContext(ctx, `
 		INSERT INTO users(id, username, display_name, password_hash, role)
 		VALUES($1,$2,$3,$4,$5)
@@ -56,7 +56,7 @@ func (s *Store) RegisterUser(ctx context.Context, username, displayName, passwor
 	if count == 0 {
 		role = "admin"
 	}
-	user := domain.User{ID: uuid.NewString(), Username: username, DisplayName: displayName, Role: role, Active: true}
+	user := domain.User{ID: uuid.NewString(), Username: username, DisplayName: displayName, Role: role, Active: true, RiskProfile: domain.RiskBalanced}
 	err = tx.QueryRowContext(ctx, `INSERT INTO users(id,username,display_name,password_hash,role) VALUES($1,$2,$3,$4,$5) RETURNING created_at`, user.ID, user.Username, user.DisplayName, passwordHash, user.Role).Scan(&user.CreatedAt)
 	if err != nil {
 		return domain.User{}, err
@@ -68,7 +68,7 @@ func (s *Store) RegisterUser(ctx context.Context, username, displayName, passwor
 }
 
 func (s *Store) ListUsers(ctx context.Context) ([]domain.User, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, username, display_name, role, active, created_at FROM users ORDER BY created_at`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, username, display_name, role, active, risk_profile, created_at FROM users ORDER BY created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +76,7 @@ func (s *Store) ListUsers(ctx context.Context) ([]domain.User, error) {
 	var result []domain.User
 	for rows.Next() {
 		var user domain.User
-		if err := rows.Scan(&user.ID, &user.Username, &user.DisplayName, &user.Role, &user.Active, &user.CreatedAt); err != nil {
+		if err := rows.Scan(&user.ID, &user.Username, &user.DisplayName, &user.Role, &user.Active, &user.RiskProfile, &user.CreatedAt); err != nil {
 			return nil, err
 		}
 		result = append(result, user)
@@ -93,9 +93,9 @@ func (s *Store) UserCount(ctx context.Context) (int, error) {
 func (s *Store) GetUserByUsername(ctx context.Context, username string) (domain.UserWithPassword, error) {
 	var user domain.UserWithPassword
 	err := s.db.QueryRowContext(ctx, `
-		SELECT id, username, display_name, role, active, created_at, password_hash
+			SELECT id, username, display_name, role, active, risk_profile, created_at, password_hash
 		FROM users WHERE username=$1`, strings.ToLower(strings.TrimSpace(username))).Scan(
-		&user.ID, &user.Username, &user.DisplayName, &user.Role, &user.Active, &user.CreatedAt, &user.PasswordHash)
+		&user.ID, &user.Username, &user.DisplayName, &user.Role, &user.Active, &user.RiskProfile, &user.CreatedAt, &user.PasswordHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return user, ErrNotFound
 	}
@@ -105,8 +105,8 @@ func (s *Store) GetUserByUsername(ctx context.Context, username string) (domain.
 func (s *Store) GetUserByID(ctx context.Context, id string) (domain.User, error) {
 	var user domain.User
 	err := s.db.QueryRowContext(ctx, `
-		SELECT id, username, display_name, role, active, created_at FROM users WHERE id=$1`, id).Scan(
-		&user.ID, &user.Username, &user.DisplayName, &user.Role, &user.Active, &user.CreatedAt)
+		SELECT id, username, display_name, role, active, risk_profile, created_at FROM users WHERE id=$1`, id).Scan(
+		&user.ID, &user.Username, &user.DisplayName, &user.Role, &user.Active, &user.RiskProfile, &user.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return user, ErrNotFound
 	}
@@ -134,7 +134,7 @@ func (s *Store) UpdateUserProfile(ctx context.Context, id, username, displayName
 		return domain.User{}, fmt.Errorf("username and display name are required")
 	}
 	var user domain.User
-	err := s.db.QueryRowContext(ctx, `UPDATE users SET username=$2,display_name=$3,updated_at=NOW() WHERE id=$1 RETURNING id,username,display_name,role,active,created_at`, id, username, displayName).Scan(&user.ID, &user.Username, &user.DisplayName, &user.Role, &user.Active, &user.CreatedAt)
+	err := s.db.QueryRowContext(ctx, `UPDATE users SET username=$2,display_name=$3,updated_at=NOW() WHERE id=$1 RETURNING id,username,display_name,role,active,risk_profile,created_at`, id, username, displayName).Scan(&user.ID, &user.Username, &user.DisplayName, &user.Role, &user.Active, &user.RiskProfile, &user.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return user, ErrNotFound
 	}
@@ -180,11 +180,11 @@ func (s *Store) GetSession(ctx context.Context, tokenHash string) (domain.Sessio
 	var revoked sql.NullTime
 	err := s.db.QueryRowContext(ctx, `
 		SELECT s.id, s.user_id, s.token_hash, s.csrf_hash, s.expires_at, s.revoked_at,
-		       u.id, u.username, u.display_name, u.role, u.active, u.created_at
+			       u.id, u.username, u.display_name, u.role, u.active, u.risk_profile, u.created_at
 		FROM auth_sessions s JOIN users u ON u.id=s.user_id
 		WHERE s.token_hash=$1 AND s.expires_at > NOW() AND s.revoked_at IS NULL`, tokenHash).Scan(
 		&session.ID, &session.UserID, &session.TokenHash, &session.CSRFHash, &session.ExpiresAt, &revoked,
-		&user.ID, &user.Username, &user.DisplayName, &user.Role, &user.Active, &user.CreatedAt)
+		&user.ID, &user.Username, &user.DisplayName, &user.Role, &user.Active, &user.RiskProfile, &user.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return session, user, ErrNotFound
 	}
@@ -192,6 +192,20 @@ func (s *Store) GetSession(ctx context.Context, tokenHash string) (domain.Sessio
 		_, _ = s.db.ExecContext(ctx, `UPDATE auth_sessions SET last_seen_at=NOW() WHERE id=$1`, session.ID)
 	}
 	return session, user, err
+}
+
+func (s *Store) UpdateRiskProfile(ctx context.Context, userID, riskProfile string) (domain.User, error) {
+	if !domain.ValidRiskProfile(riskProfile) {
+		return domain.User{}, fmt.Errorf("invalid risk profile")
+	}
+	var user domain.User
+	err := s.db.QueryRowContext(ctx, `UPDATE users SET risk_profile=$2,updated_at=NOW() WHERE id=$1
+		RETURNING id,username,display_name,role,active,risk_profile,created_at`, userID, riskProfile).Scan(
+		&user.ID, &user.Username, &user.DisplayName, &user.Role, &user.Active, &user.RiskProfile, &user.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return user, ErrNotFound
+	}
+	return user, err
 }
 
 func (s *Store) RevokeSession(ctx context.Context, tokenHash string) error {

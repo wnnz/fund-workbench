@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	providerai "fundanalysis/backend/internal/ai"
 	"fundanalysis/backend/internal/config"
 	"fundanalysis/backend/internal/security"
 	"fundanalysis/backend/internal/service"
@@ -19,16 +20,25 @@ import (
 )
 
 type Server struct {
-	config  config.Config
-	db      *sql.DB
-	store   *store.Store
-	funds   *service.FundService
-	jobs    *service.JobManager
-	limiter *security.LoginLimiter
+	config       config.Config
+	db           *sql.DB
+	store        *store.Store
+	funds        *service.FundService
+	jobs         *service.JobManager
+	limiter      *security.LoginLimiter
+	aiKeys       *security.AIKeyCipher
+	aiClient     *providerai.Client
+	aiGeneration *aiGenerationLimiter
 }
 
 func NewServer(cfg config.Config, db *sql.DB, st *store.Store, funds *service.FundService, jobs *service.JobManager) *Server {
-	return &Server{config: cfg, db: db, store: st, funds: funds, jobs: jobs, limiter: security.NewLoginLimiter(5, 15*time.Minute)}
+	return &Server{
+		config: cfg, db: db, store: st, funds: funds, jobs: jobs,
+		limiter:      security.NewLoginLimiter(5, 15*time.Minute),
+		aiKeys:       security.NewAIKeyCipher(cfg.AIConfigEncryptionKey),
+		aiClient:     providerai.NewClient(),
+		aiGeneration: newAIGenerationLimiter(8, time.Minute),
+	}
 }
 
 func (s *Server) Router() http.Handler {
@@ -44,6 +54,14 @@ func (s *Server) Router() http.Handler {
 		protected.Get("/api/auth/me", s.me)
 		protected.Post("/api/auth/logout", s.logout)
 		protected.Put("/api/me/password", s.changeMyPassword)
+		protected.Get("/api/me/preferences", s.getMyPreferences)
+		protected.Put("/api/me/preferences", s.updateMyPreferences)
+		protected.Get("/api/ai/status", s.aiStatus)
+		protected.Get("/api/ai/conversations", s.listAIConversations)
+		protected.Post("/api/ai/conversations", s.createAIConversation)
+		protected.Get("/api/ai/conversations/{id}", s.getAIConversation)
+		protected.Delete("/api/ai/conversations/{id}", s.deleteAIConversation)
+		protected.Post("/api/ai/conversations/{id}/messages", s.sendAIMessage)
 		protected.Get("/api/funds", s.listFunds)
 		protected.Get("/api/funds/{code}", s.getFund)
 		protected.Get("/api/funds/{code}/nav", s.getNav)
@@ -83,6 +101,15 @@ func (s *Server) Router() http.Handler {
 			admin.Get("/api/admin/data-quality", s.dataQuality)
 			admin.Get("/api/admin/settings", s.getSystemSettings)
 			admin.Put("/api/admin/settings", s.updateSystemSettings)
+			admin.Get("/api/admin/ai/providers", s.listAIProviders)
+			admin.Post("/api/admin/ai/providers", s.createAIProvider)
+			admin.Post("/api/admin/ai/providers/test", s.testAIProviderInput)
+			admin.Put("/api/admin/ai/providers/{id}", s.updateAIProvider)
+			admin.Delete("/api/admin/ai/providers/{id}", s.deleteAIProvider)
+			admin.Post("/api/admin/ai/providers/{id}/default", s.setDefaultAIProvider)
+			admin.Post("/api/admin/ai/providers/{id}/test", s.testAIProvider)
+			admin.Get("/api/admin/ai/blocked-terms", s.listAIBlockedTerms)
+			admin.Put("/api/admin/ai/blocked-terms", s.updateAIBlockedTerms)
 		})
 	})
 	r.Handle("/*", s.staticHandler())

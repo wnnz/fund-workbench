@@ -1,0 +1,64 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { Bot, ChevronLeft, History, MessageCircleQuestion, Plus, Send, Square, Trash2, X } from '@lucide/vue'
+import { useRoute } from 'vue-router'
+import { ApiError } from '@/api/client'
+import { useAIChatStore } from '@/stores/aiChat'
+import SafeMarkdown from '@/components/SafeMarkdown.vue'
+import type { AIExplainContext, RiskProfile } from '@/types'
+
+const route=useRoute();const chat=useAIChatStore();const draft=ref('');const historyOpen=ref(false);const messageList=ref<HTMLElement|null>(null)
+const riskLabels:Record<RiskProfile,string>={cautious:'谨慎',steady:'稳健',balanced:'平衡',growth:'成长',aggressive:'进取'}
+const canSend=computed(()=>draft.value.trim().length>0&&!chat.streaming&&Boolean(chat.status?.available))
+const quickPrompts=computed(()=>chat.target?.target?[`这个 ${chat.target.target.label} 是什么意思？`,'这个数据是怎么计算出来的？','它对当前研究结论有什么影响？']:['解释当前页面最重要的数据','当前数据有哪些证据和局限？'])
+
+function preferredPortfolio(){const current=document.querySelector<HTMLElement>('[data-ai-portfolio-id]')?.dataset.aiPortfolioId;if(current)return current;return chat.portfolios.length===1?chat.portfolios[0]?.id||'':''}
+function prepareNewConversation(){chat.selectedPortfolioId=preferredPortfolio();chat.currentConversation=null;chat.messages=[];historyOpen.value=false;chat.error='';void chat.refreshPortfolios()}
+function openChat(){if(!chat.currentConversation){chat.selectedPortfolioId=preferredPortfolio();void chat.refreshPortfolios()}chat.open=true}
+function newConversation(){if(chat.streaming){chat.stop();return}prepareNewConversation()}
+async function selectConversation(id:string){await chat.loadConversation(id);historyOpen.value=false}
+async function removeConversation(id:string){if(!window.confirm('删除后无法恢复这段聊天记录，确定继续吗？'))return;await chat.deleteConversation(id)}
+function currentPageContext():AIExplainContext{const heading=document.querySelector<HTMLElement>('.main-content h1')?.textContent?.trim()||String(route.name||'业务页面');return {pageTitle:heading,route:route.fullPath,subject:heading}}
+async function send(){const value=draft.value.trim();if(!value)return;draft.value='';try{await chat.send(value,currentPageContext())}catch(reason){chat.error=reason instanceof ApiError?reason.message:'暂时无法发送问题'}}
+function keydown(event:KeyboardEvent){if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();void send()}}
+function usePrompt(value:string){draft.value=value}
+function statusLabel(status:string){return status==='cancelled'?'已停止':status==='error'?'生成失败':status==='streaming'?'生成中':''}
+onMounted(()=>{void(chat.initialized?chat.refreshStatus():chat.initialize())})
+watch(()=>[chat.messages.length,chat.messages[chat.messages.length-1]?.content],async()=>{await nextTick();if(messageList.value)messageList.value.scrollTop=messageList.value.scrollHeight})
+</script>
+
+<template>
+  <button v-if="!chat.open" class="ai-chat-launcher" type="button" aria-label="打开 AI 数据助手" title="AI 数据助手" @click="openChat"><MessageCircleQuestion :size="24"/><span>问 AI</span></button>
+  <section v-else class="ai-chat-panel" aria-label="AI 数据助手">
+    <header class="ai-chat-header"><div><Bot :size="20"/><div><strong>AI 数据助手</strong><small v-if="chat.status?.available">{{chat.status.providerName}} · {{chat.status.model}}</small><small v-else>当前不可用</small></div></div><div><button class="icon-button" type="button" title="历史会话" aria-label="历史会话" @click="historyOpen=!historyOpen"><History :size="18"/></button><button class="icon-button" type="button" title="新建会话" aria-label="新建会话" @click="newConversation"><Plus :size="19"/></button><button class="icon-button" type="button" title="关闭" aria-label="关闭聊天" @click="chat.open=false"><X :size="19"/></button></div></header>
+
+    <aside v-if="historyOpen" class="ai-history"><div class="ai-history-title"><button class="icon-button" type="button" aria-label="返回聊天" @click="historyOpen=false"><ChevronLeft :size="18"/></button><strong>历史会话</strong></div><button class="button primary ai-new-chat" type="button" @click="newConversation"><Plus :size="16"/>新建会话</button><div v-if="chat.conversations.length" class="ai-history-list"><div v-for="item in chat.conversations" :key="item.id" :class="['ai-history-row',{active:item.id===chat.currentConversation?.id}]"><button type="button" @click="selectConversation(item.id)"><strong>{{item.title}}</strong><small>{{item.portfolioName||'未绑定组合'}} · {{riskLabels[item.riskProfile]}} · {{new Date(item.lastMessageAt).toLocaleDateString('zh-CN')}}</small></button><button class="icon-button danger" type="button" :aria-label="`删除会话 ${item.title}`" @click="removeConversation(item.id)"><Trash2 :size="15"/></button></div></div><div v-else class="ai-history-empty">还没有历史会话</div></aside>
+
+    <template v-else>
+      <div v-if="chat.currentConversation" class="ai-chat-pins"><span>{{chat.currentConversation.providerName}} · {{chat.currentConversation.model}}</span><span>{{riskLabels[chat.currentConversation.riskProfile]}}</span><span>{{chat.currentConversation.portfolioName||'未绑定组合'}}</span></div>
+      <div v-else class="ai-new-context"><label><span>本次会话的模拟组合</span><select v-model="chat.selectedPortfolioId" class="select-input"><option value="">不绑定组合</option><option v-for="item in chat.portfolios" :key="item.id" :value="item.id">{{item.name}}</option></select></label><small>发送首条消息后，AI、组合与风险档位将固定。</small></div>
+
+      <div ref="messageList" class="ai-message-list">
+        <div v-if="!chat.status?.available" class="ai-unavailable"><Bot :size="25"/><strong>AI 助手暂不可用</strong><span>{{chat.status?.reason||'请联系管理员完成 AI 配置。'}}</span></div>
+        <div v-else-if="!chat.messages.length" class="ai-welcome"><Bot :size="28"/><strong>对当前研究数据直接提问</strong><span>将鼠标移到指标或表格单元格，或点击图表数据点，再选择出现的问 AI 按钮。</span></div>
+        <article v-for="message in chat.messages" :key="message.id" :class="['ai-message',message.role]">
+          <div v-if="message.role==='user'&&message.targetSnapshot?.target" class="ai-message-target">{{message.targetSnapshot.target.label}}：{{message.targetSnapshot.target.displayValue}}</div>
+          <SafeMarkdown v-if="message.role==='assistant'" :content="message.content|| (message.status==='streaming'?'正在整理可用研究数据…':'')"/>
+          <p v-else>{{message.content}}</p>
+          <small v-if="message.role==='assistant'&&statusLabel(message.status)" class="ai-message-status">{{statusLabel(message.status)}} · {{message.providerName}} {{message.model}}</small>
+        </article>
+      </div>
+
+      <div v-if="chat.target?.target" class="ai-target-chip"><div><small>正在询问</small><strong>{{chat.target.target.label}}：{{chat.target.target.displayValue}}</strong></div><button class="icon-button" type="button" aria-label="移除目标数据" @click="chat.clearTarget"><X :size="15"/></button></div>
+      <div v-if="!chat.messages.length&&chat.status?.available" class="ai-quick-prompts"><button v-for="item in quickPrompts" :key="item" type="button" @click="usePrompt(item)">{{item}}</button></div>
+      <div v-if="chat.error" class="ai-inline-error">{{chat.error}}</div>
+      <form class="ai-composer" @submit.prevent="send"><textarea v-model="draft" rows="2" maxlength="2000" :disabled="!chat.status?.available" placeholder="询问含义、计算方式、证据或组合影响…" @keydown="keydown"/><button v-if="chat.streaming" class="ai-send stop" type="button" aria-label="停止生成" @click="chat.stop"><Square :size="16"/>停止</button><button v-else class="ai-send" type="submit" :disabled="!canSend" aria-label="发送问题"><Send :size="17"/></button></form>
+      <footer>AI 只读取系统提供的研究数据与规则结果，不会创建真实订单。</footer>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.ai-chat-launcher{position:fixed;right:24px;bottom:24px;z-index:1000;pointer-events:auto;min-width:58px;height:58px;display:flex;align-items:center;justify-content:center;gap:7px;padding:0 16px;border:1px solid #343940;border-radius:29px;color:#fff;background:#343940;box-shadow:0 10px 30px #1d222933}.ai-chat-launcher span{font-size:13px;font-weight:650}.ai-chat-panel{position:fixed;right:24px;bottom:24px;z-index:1001;width:min(430px,calc(100vw - 48px));height:min(720px,calc(100vh - 48px));display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--border-strong);border-radius:10px;background:var(--surface);box-shadow:0 24px 70px #20252d38}.ai-chat-header{height:58px;flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;padding:0 11px 0 15px;color:#fff;background:#343940}.ai-chat-header>div{display:flex;align-items:center;gap:9px}.ai-chat-header strong,.ai-chat-header small{display:block}.ai-chat-header small{margin-top:2px;color:#d8dadd;font-size:10px}.ai-chat-header .icon-button:hover{background:#ffffff1c}.ai-chat-pins{display:flex;gap:5px;padding:8px 11px;overflow-x:auto;border-bottom:1px solid var(--border);background:var(--surface-soft)}.ai-chat-pins span{flex:0 0 auto;padding:3px 7px;border:1px solid var(--border);border-radius:12px;color:var(--text-muted);background:var(--surface);font-size:10.5px}.ai-new-context{display:grid;gap:6px;padding:10px 12px;border-bottom:1px solid var(--border);background:var(--surface-soft)}.ai-new-context label{display:flex;align-items:center;gap:9px;color:var(--text-muted);font-size:12px}.ai-new-context .select-input{height:32px;flex:1}.ai-new-context small{color:var(--text-muted);font-size:10.5px}.ai-message-list{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;overflow-y:auto;padding:14px}.ai-welcome,.ai-unavailable{margin:auto;max-width:285px;display:grid;justify-items:center;gap:8px;text-align:center;color:var(--text-muted)}.ai-welcome strong,.ai-unavailable strong{color:var(--text)}.ai-welcome span,.ai-unavailable span{font-size:12px;line-height:1.6}.ai-message{max-width:91%;padding:10px 11px;border:1px solid var(--border);border-radius:8px}.ai-message.user{align-self:flex-end;background:#eceef0}.ai-message.assistant{align-self:flex-start;background:var(--surface)}.ai-message p{margin:0;white-space:pre-wrap;font-size:13.5px;line-height:1.55}.ai-message-target{margin:-4px -4px 7px;padding:5px 7px;border-radius:4px;background:#fff;color:var(--text-muted);font-size:10.5px}.ai-message-status{display:block;margin-top:7px;color:var(--text-muted)}.ai-target-chip{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 11px 7px;padding:7px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface-soft)}.ai-target-chip small,.ai-target-chip strong{display:block}.ai-target-chip small{color:var(--text-muted);font-size:10px}.ai-target-chip strong{max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px}.ai-quick-prompts{display:flex;gap:6px;overflow-x:auto;padding:0 11px 8px}.ai-quick-prompts button{flex:0 0 auto;padding:6px 8px;border:1px solid var(--border);border-radius:14px;background:var(--surface);color:var(--text-muted);font-size:11px}.ai-inline-error{margin:0 11px 7px;padding:7px 9px;border-left:3px solid var(--positive);background:#fff1ef;color:#862a25;font-size:12px}.ai-composer{display:flex;align-items:end;gap:7px;margin:0 11px 7px;padding:7px;border:1px solid var(--border-strong);border-radius:7px}.ai-composer:focus-within{border-color:var(--primary);box-shadow:0 0 0 2px var(--primary-soft)}.ai-composer textarea{flex:1;max-height:120px;resize:none;border:0;outline:0;line-height:1.45}.ai-send{width:35px;height:35px;display:grid;place-items:center;flex:0 0 auto;padding:0;border:0;border-radius:5px;color:#fff;background:var(--primary)}.ai-send:disabled{opacity:.35}.ai-send.stop{width:auto;display:flex;gap:5px;padding:0 9px;background:#6b7077}.ai-chat-panel footer{padding:0 12px 9px;color:var(--text-muted);text-align:center;font-size:9.5px}.ai-history{position:absolute;inset:58px 0 0;z-index:2;display:flex;flex-direction:column;padding:11px;background:var(--surface)}.ai-history-title{display:flex;align-items:center;gap:8px;margin-bottom:10px}.ai-new-chat{width:100%;margin-bottom:10px}.ai-history-list{display:grid;gap:5px;overflow-y:auto}.ai-history-row{display:grid;grid-template-columns:1fr 34px;align-items:center;border:1px solid var(--border);border-radius:6px}.ai-history-row.active{border-color:var(--primary);background:var(--primary-soft)}.ai-history-row>button:first-child{min-width:0;padding:9px;text-align:left;border:0;background:transparent}.ai-history-row strong,.ai-history-row small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ai-history-row small{margin-top:4px;color:var(--text-muted);font-size:10.5px}.ai-history-empty{margin:auto;color:var(--text-muted)}
+@media(max-width:700px){.ai-chat-launcher{right:14px;bottom:76px;height:52px;min-width:52px;padding:0 14px}.ai-chat-panel{inset:0 0 62px;width:auto;height:auto;border:0;border-radius:0}.ai-chat-header{height:54px}.ai-history{inset:54px 0 0}.ai-message-list{padding:12px}.ai-chat-panel footer{padding-bottom:7px}}
+</style>

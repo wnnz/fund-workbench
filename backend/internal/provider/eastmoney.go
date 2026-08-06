@@ -240,6 +240,12 @@ func (e *Eastmoney) NAV(ctx context.Context, code string) ([]domain.NavPoint, er
 
 var netWorthPattern = regexp.MustCompile(`(?s)Data_netWorthTrend\s*=\s*(\[.*?\]);`)
 var accumWorthPattern = regexp.MustCompile(`(?s)Data_ACWorthTrend\s*=\s*(\[.*?\]);`)
+var chinaStandardTime = time.FixedZone("Asia/Shanghai", 8*60*60)
+
+func eastmoneyCalendarDate(timestamp int64) time.Time {
+	local := time.UnixMilli(timestamp).In(chinaStandardTime)
+	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
+}
 
 func (e *Eastmoney) navFromDetailScript(ctx context.Context, code string) ([]domain.NavPoint, error) {
 	endpoint := fmt.Sprintf("%s/pingzhongdata/%s.js?v=%d", eastmoneyBase, url.PathEscape(code), time.Now().UnixMilli())
@@ -273,7 +279,7 @@ func (e *Eastmoney) navFromDetailScript(ctx context.Context, code string) ([]dom
 	result := make([]domain.NavPoint, 0, len(netRows))
 	for _, row := range netRows {
 		unit, daily := row.Value, row.Daily/100
-		point := domain.NavPoint{Date: time.UnixMilli(row.Timestamp).UTC(), UnitNAV: &unit, DailyReturn: &daily, Source: e.Name()}
+		point := domain.NavPoint{Date: eastmoneyCalendarDate(row.Timestamp), UnitNAV: &unit, DailyReturn: &daily, Source: e.Name()}
 		if value, ok := accum[row.Timestamp]; ok {
 			point.AccumNAV = &value
 		}

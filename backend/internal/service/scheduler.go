@@ -24,7 +24,7 @@ func StartScheduler(locationName string, jobs *JobManager, store *store.Store) (
 	}
 	register("0 9 * * 0", "sync_universe")
 	register("30 22 * * 1-5", "sync_rankings")
-	register("45 22 * * 1-5", "refresh_watchlist")
+	register("45 22 * * 1-5", "refresh_research")
 	_, _ = scheduler.AddFunc("15 3 * * *", func() { _ = store.CleanupExpiredSessions(context.Background()) })
 	scheduler.Start()
 	return scheduler, nil

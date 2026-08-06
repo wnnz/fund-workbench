@@ -1,4 +1,5 @@
 export type Role = 'admin' | 'member'
+export type RiskProfile = 'cautious' | 'steady' | 'balanced' | 'growth' | 'aggressive'
 
 export interface User {
   id: string
@@ -6,6 +7,7 @@ export interface User {
   displayName: string
   role: Role
   active: boolean
+  riskProfile: RiskProfile
   createdAt: string
 }
 
@@ -194,4 +196,18 @@ export interface PortfolioDetail { portfolio: Portfolio; transactions: Portfolio
 export type AdviceAction = 'consider_buy'|'watch'|'avoid'|'data_insufficient'|'add'|'hold'|'reduce'
 export interface AdviceMetrics { researchScore?:number;sharpe?:number;maxDrawdown?:number;rolling1yMedian?:number;positive90dRatio?:number }
 export interface FundAdvice { fundCode:string;fundName:string;category:string;action:AdviceAction;score:number;confidence:number;currentWeight?:number;targetWeightMin?:number;targetWeightMax?:number;suggestedAmount?:number;reasons:string[];counterEvidence:string[];vetoes:string[];invalidConditions:string[];dataAsOf?:string;metrics:AdviceMetrics }
-export interface InvestmentAdvice { generatedAt:string;methodVersion:string;disclaimer:string;opportunities:FundAdvice[];portfolio?:{id:string;name:string;marketValue:number;items:FundAdvice[]};methodology:{qualityWeight:number;riskWeight:number;stabilityWeight:number;rules:string[]};coverage:{universeCount:number;analyzedCount:number} }
+export interface RiskPolicy { riskProfile:RiskProfile;label:string;bandMultiplier:number;minimumUnallocated:number;fundCap:number;categoryCap:number;maxNewCandidates:number }
+export interface AllocationItem { fundCode:string;fundName:string;category:string;existing:boolean;frozen:boolean;currentWeight:number;ruleWeightMin:number;ruleWeightMax:number;targetWeight:number;changeAmount:number;score:number;action:AdviceAction;evidence:string[];counterEvidence:string[];vetoes:string[];constraintConflicts:string[];dataAsOf?:string }
+export interface AllocationPlan { riskProfile:RiskProfile;policy:RiskPolicy;marketValue:number;items:AllocationItem[];unallocatedWeight:number;unallocatedAmount:number;totalWeight:number;conflicts:string[] }
+export interface InvestmentAdvice { generatedAt:string;methodVersion:string;riskProfile:RiskProfile;disclaimer:string;opportunities:FundAdvice[];portfolio?:{id:string;name:string;marketValue:number;items:FundAdvice[];allocationPlan:AllocationPlan};methodology:{qualityWeight:number;riskWeight:number;stabilityWeight:number;rules:string[]};coverage:{universeCount:number;analyzedCount:number} }
+
+export type AIProtocol = 'openai_chat'|'openai_responses'|'anthropic_messages'
+export interface AIProvider { id:string;name:string;protocol:AIProtocol;baseUrl:string;model:string;reasoningEffort?:string;maxOutputTokens:number;enabled:boolean;isDefault:boolean;keyConfigured:boolean;keyHint?:string;createdAt:string;updatedAt:string }
+export interface AIProviderList { providers:AIProvider[];encryptionAvailable:boolean }
+export interface AIBlockedTerms { terms:string[];maxTerms:number;maxTermLength:number;minTermLength:number }
+export interface AIStatus { available:boolean;reason?:string;providerName?:string;model?:string;protocol?:AIProtocol }
+export interface AIConversation { id:string;providerId?:string;providerName:string;protocol:AIProtocol;model:string;portfolioId?:string;portfolioName?:string;riskProfile:RiskProfile;title:string;createdAt:string;updatedAt:string;lastMessageAt:string }
+export interface AIExplainTarget { key:string;label:string;displayValue:string;unit?:string;dataAsOf?:string;source?:string }
+export interface AIExplainContext { pageTitle:string;route:string;subject?:string;target?:AIExplainTarget;row?:Record<string,string>;filters?:Record<string,string>;portfolioSummary?:Record<string,string> }
+export interface AIMessage { id:string;conversationId:string;sequenceNumber:number;role:'user'|'assistant';content:string;targetSnapshot?:AIExplainContext;status:'streaming'|'complete'|'cancelled'|'error';providerName?:string;model?:string;errorCode?:string;createdAt:string;updatedAt:string }
+export interface AIConversationDetail { conversation:AIConversation;messages:AIMessage[] }

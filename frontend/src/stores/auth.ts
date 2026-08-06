@@ -20,5 +20,6 @@ export const useAuthStore = defineStore('auth', {
     async logout() {
       try { await post('/api/auth/logout') } finally { this.user = null }
     },
+	async refresh() { this.user = (await get<User>('/api/auth/me')).data },
   },
 })

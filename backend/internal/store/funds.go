@@ -213,6 +213,12 @@ func (s *Store) UpsertNav(ctx context.Context, fundID int64, points []domain.Nav
 		return err
 	}
 	defer tx.Rollback()
+	if len(points) > 0 {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM fund_nav WHERE fund_id=$1`, fundID); err != nil {
+			return err
+		}
+	}
+	var latest time.Time
 	for _, point := range points {
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO fund_nav(fund_id,nav_date,unit_nav,accum_nav,daily_return,source)
@@ -220,6 +226,16 @@ func (s *Store) UpsertNav(ctx context.Context, fundID int64, points []domain.Nav
 			ON CONFLICT(fund_id,nav_date) DO UPDATE SET unit_nav=EXCLUDED.unit_nav,accum_nav=EXCLUDED.accum_nav,daily_return=EXCLUDED.daily_return,source=EXCLUDED.source,fetched_at=NOW()`,
 			fundID, point.Date, point.UnitNAV, point.AccumNAV, point.DailyReturn, point.Source)
 		if err != nil {
+			return err
+		}
+		if point.Date.After(latest) {
+			latest = point.Date
+		}
+	}
+	if !latest.IsZero() {
+		if _, err = tx.ExecContext(ctx, `
+			UPDATE funds SET data_as_of=CASE WHEN data_as_of IS NULL OR data_as_of<$2 THEN $2 ELSE data_as_of END,updated_at=NOW()
+			WHERE id=$1`, fundID, latest); err != nil {
 			return err
 		}
 	}
@@ -276,10 +292,27 @@ func (s *Store) UpsertRankings(ctx context.Context, rows []RankingInput) error {
 		return err
 	}
 	defer statement.Close()
+	navStatement, err := tx.PrepareContext(ctx, `
+		WITH target AS (
+			UPDATE funds SET data_as_of=CASE WHEN data_as_of IS NULL OR data_as_of<$2 THEN $2 ELSE data_as_of END,updated_at=NOW()
+			WHERE code=$1 RETURNING id
+		)
+		INSERT INTO fund_nav(fund_id,nav_date,unit_nav,daily_return,source)
+		SELECT id,$2,$3,$4,$5 FROM target
+		ON CONFLICT(fund_id,nav_date) DO UPDATE SET unit_nav=COALESCE(EXCLUDED.unit_nav,fund_nav.unit_nav),daily_return=COALESCE(EXCLUDED.daily_return,fund_nav.daily_return),source=EXCLUDED.source,fetched_at=NOW()`)
+	if err != nil {
+		return err
+	}
+	defer navStatement.Close()
 	for _, row := range rows {
 		r := row.Ranking
 		if _, err = statement.ExecContext(ctx, row.Code, r.AsOf, r.UnitNAV, r.DailyReturn, r.Return1W, r.Return1M, r.Return3M, r.Return6M, r.Return1Y, r.Return2Y, r.Return3Y, r.ReturnYTD, r.ReturnSince, r.FeeText, row.Source); err != nil {
 			return err
+		}
+		if r.UnitNAV != nil || r.DailyReturn != nil {
+			if _, err = navStatement.ExecContext(ctx, row.Code, r.AsOf, r.UnitNAV, r.DailyReturn, row.Source); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit()
@@ -489,6 +522,28 @@ func (s *Store) UpsertIndustries(ctx context.Context, fundID int64, items []doma
 
 func (s *Store) ListWatchlistFundCodes(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT f.code FROM watchlist_items w JOIN funds f ON f.id=w.fund_id ORDER BY f.code`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []string
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return nil, err
+		}
+		result = append(result, code)
+	}
+	return result, rows.Err()
+}
+
+func (s *Store) ListResearchFundCodes(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT f.code
+		FROM funds f
+		WHERE EXISTS (SELECT 1 FROM analysis_snapshots a WHERE a.fund_id=f.id)
+		   OR EXISTS (SELECT 1 FROM watchlist_items w WHERE w.fund_id=f.id)
+		ORDER BY f.code`)
 	if err != nil {
 		return nil, err
 	}

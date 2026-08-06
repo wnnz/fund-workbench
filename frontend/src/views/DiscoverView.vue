@@ -2,6 +2,7 @@
 import { onMounted, reactive, ref, watch } from 'vue'
 import { Filter, Save, Search, X } from '@lucide/vue'
 import FundTable from '@/components/FundTable.vue'
+import AppModal from '@/components/AppModal.vue'
 import { ApiError, get, post, put } from '@/api/client'
 import type { Fund, FundPage, SavedScreen } from '@/types'
 
@@ -17,6 +18,7 @@ const advanced = ref(false)
 const filters = reactive({ manager: '', company: '', minReturn1y: '', maxDrawdown: '', minSharpe: '', minScore: '', minSize: '', maxSize: '', minAgeYears: '', sort: 'return1y_desc' })
 const screens = ref<SavedScreen[]>([])
 const screenName = ref('')
+const savingScreen = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
 
 async function load() {
@@ -31,7 +33,7 @@ async function load() {
 watch([query, category, filters], () => { page.value = 1; clearTimeout(timer); timer = setTimeout(load, 280) }, { deep: true })
 watch(page, load)
 async function loadScreens(){screens.value=(await get<SavedScreen[]>('/api/me/screens')).data}
-async function saveScreen(){if(!screenName.value.trim())return;await post('/api/me/screens',{name:screenName.value.trim(),filters:{query:query.value,category:category.value,...filters}});screenName.value='';await loadScreens()}
+async function saveScreen(){if(!screenName.value.trim())return;await post('/api/me/screens',{name:screenName.value.trim(),filters:{query:query.value,category:category.value,...filters}});screenName.value='';savingScreen.value=false;await loadScreens()}
 function applyScreen(item:SavedScreen){const value=item.filters as Record<string,string>;query.value=value.query||'';category.value=value.category||'';Object.keys(filters).forEach((key)=>{(filters as Record<string,string>)[key]=value[key]|| (key==='sort'?'return1y_desc':'')});advanced.value=true}
 function resetFilters(){Object.assign(filters,{manager:'',company:'',minReturn1y:'',maxDrawdown:'',minSharpe:'',minScore:'',minSize:'',maxSize:'',minAgeYears:'',sort:'return1y_desc'})}
 onMounted(()=>{load();loadScreens()})
@@ -65,14 +67,14 @@ async function add(fund: Fund) {
         <div class="field"><label>最小规模（亿元）</label><input v-model="filters.minSize" class="text-input" type="number" /></div><div class="field"><label>最大规模（亿元）</label><input v-model="filters.maxSize" class="text-input" type="number" /></div>
         <div class="field"><label>成立至少（年）</label><input v-model="filters.minAgeYears" class="text-input" type="number" /></div><div class="field"><label>排序</label><select v-model="filters.sort" class="select-input"><option value="return1y_desc">近1年收益从高到低</option><option value="return1y_asc">近1年收益从低到高</option><option value="drawdown_desc">最大回撤更优</option><option value="sharpe_desc">Sharpe 更高</option><option value="score_desc">研究分更高</option><option value="size_asc">规模从小到大</option><option value="size_desc">规模从大到小</option></select></div>
       </div>
-      <div class="saved-screen-row"><input v-model="screenName" class="text-input" placeholder="筛选方案名称" /><button class="button" type="button" @click="saveScreen"><Save :size="16" />保存方案</button><button class="button" type="button" @click="resetFilters">重置</button><button v-for="item in screens" :key="item.id" class="tag-button" type="button" @click="applyScreen(item)">{{ item.name }}</button></div>
+      <div class="saved-screen-row"><button class="button" type="button" @click="savingScreen=true"><Save :size="16" />保存方案</button><button class="button" type="button" @click="resetFilters">重置</button><button v-for="item in screens" :key="item.id" class="tag-button" type="button" @click="applyScreen(item)">{{ item.name }}</button></div>
     </section>
     <div v-if="error" class="error-banner" role="status">{{ error }}</div>
     <FundTable :items="result.items" :loading="loading" @add="add" @remove="() => {}" />
     <div class="pagination">
       <span>共 {{ result.total.toLocaleString('zh-CN') }} 只基金 · 第 {{ page }} 页</span>
       <div class="pagination-actions"><button class="button compact" type="button" :disabled="page <= 1" @click="page--">上一页</button><button class="button compact" type="button" :disabled="page * pageSize >= result.total" @click="page++">下一页</button></div>
-    </div>
+    </div><AppModal v-if="savingScreen" title="保存筛选方案" description="保存当前查询、筛选条件和排序方式。" @close="savingScreen=false"><form class="save-screen-form" @submit.prevent="saveScreen"><div class="field"><label for="screen-name">方案名称</label><input id="screen-name" v-model.trim="screenName" class="text-input" maxlength="100" required placeholder="例如：低回撤债券基金" /></div><div class="form-actions"><button class="button" type="button" @click="savingScreen=false">取消</button><button class="button primary" type="submit"><Save :size="16"/>保存方案</button></div></form></AppModal>
   </div>
 </template>
 
@@ -82,6 +84,6 @@ async function add(fund: Fund) {
 .input-with-icon .text-input { padding-left: 36px; }
 .filter-panel { margin-bottom: 16px; }
 .filter-grid { display:grid;grid-template-columns:repeat(5,minmax(140px,1fr));gap:12px; }
-.saved-screen-row { display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-top:16px; }.saved-screen-row .text-input{max-width:220px}.tag-button{padding:7px 10px;border:1px solid var(--border);background:var(--surface);border-radius:16px;color:var(--text)}
+.saved-screen-row { display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-top:16px; }.tag-button{padding:7px 10px;border:1px solid var(--border);background:var(--surface);border-radius:16px;color:var(--text)}.save-screen-form{display:grid;gap:16px}.form-actions{display:flex;justify-content:flex-end;gap:8px}
 @media(max-width:1000px){.filter-grid{grid-template-columns:repeat(2,1fr)}}@media(max-width:600px){.filter-grid{grid-template-columns:1fr}}
 </style>

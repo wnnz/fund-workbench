@@ -21,6 +21,7 @@ services:
       TUSHARE_TOKEN: ${TUSHARE_TOKEN:-}
       SYNC_TIMEZONE: ${SYNC_TIMEZONE:-Asia/Shanghai}
       FRONTEND_DIST: /app/frontend/dist
+      AI_CONFIG_ENCRYPTION_KEY: ${AI_CONFIG_ENCRYPTION_KEY:-}
     ports:
       - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-50007}:50007"
     init: true

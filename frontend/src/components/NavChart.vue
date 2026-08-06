@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { init, type ECharts } from '@/charts/echarts'
 import type { NavPoint } from '@/types'
+import { openAIExplain } from '@/utils/aiExplain'
 
 const props = defineProps<{ points: NavPoint[]; name: string }>()
 const mode = ref<'nav' | 'drawdown'>('nav')
@@ -13,7 +14,7 @@ const values = computed(() => props.points.map((point) => mode.value === 'nav' ?
 
 function render() {
   if (!container.value) return
-  if (!chart) chart = init(container.value)
+  if (!chart) { chart = init(container.value); chart.on('click', explainPoint) }
   const styles = getComputedStyle(document.documentElement)
   const line = mode.value === 'nav' ? styles.getPropertyValue('--series-primary').trim() : styles.getPropertyValue('--negative').trim()
   chart.setOption({
@@ -27,6 +28,8 @@ function render() {
     series: [{ name: mode.value === 'nav' ? '累计净值' : '回撤', type: 'line', data: values.value, showSymbol: false, connectNulls: true, lineStyle: { width: 2, color: line }, areaStyle: mode.value === 'drawdown' ? { color: 'rgba(24,128,94,.10)' } : undefined }],
   }, true)
 }
+
+function explainPoint(event:unknown){const value=event as {dataIndex?:number;seriesName?:string;value?:number};const index=value.dataIndex??-1;const point=props.points[index];if(!point)return;const label=value.seriesName|| (mode.value==='nav'?'累计净值':'历史回撤');const display=mode.value==='drawdown'?`${Number(value.value??point.drawdown??0)*100}%`:String(value.value??point.accumNav??point.unitNav??'—');openAIExplain({pageTitle:document.querySelector('.main-content h1')?.textContent?.trim()||props.name,route:location.pathname+location.search,subject:`${props.name}历史走势`,target:{key:mode.value,label,displayValue:display,dataAsOf:point.date.slice(0,10),source:point.source},row:{日期:point.date.slice(0,10),基金:props.name}})}
 
 onMounted(async () => { await nextTick(); render(); if (container.value) { observer = new ResizeObserver(() => chart?.resize()); observer.observe(container.value) } })
 watch([() => props.points, mode], () => nextTick(render), { deep: true })

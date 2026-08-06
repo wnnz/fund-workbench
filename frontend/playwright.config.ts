@@ -2,6 +2,9 @@ import { defineConfig, devices } from '@playwright/test'
 
 export default defineConfig({
   testDir: './e2e',
+  // AI generation is deliberately limited to one concurrent request per user;
+  // both responsive projects share the seeded admin account.
+  workers: 1,
   timeout: 60_000,
   expect: { timeout: 10_000 },
   use: {

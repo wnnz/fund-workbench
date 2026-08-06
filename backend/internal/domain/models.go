@@ -8,6 +8,7 @@ type User struct {
 	DisplayName string    `json:"displayName"`
 	Role        string    `json:"role"`
 	Active      bool      `json:"active"`
+	RiskProfile string    `json:"riskProfile"`
 	CreatedAt   time.Time `json:"createdAt"`
 }
 

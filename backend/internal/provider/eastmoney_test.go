@@ -16,6 +16,14 @@ func TestFamilyKey(t *testing.T) {
 	}
 }
 
+func TestEastmoneyCalendarDateUsesChinaCalendarDay(t *testing.T) {
+	timestamp := time.Date(2026, time.August, 3, 16, 0, 0, 0, time.UTC).UnixMilli()
+	got := eastmoneyCalendarDate(timestamp)
+	if formatted := got.Format("2006-01-02"); formatted != "2026-08-04" {
+		t.Fatalf("eastmoneyCalendarDate()=%s, want 2026-08-04", formatted)
+	}
+}
+
 func TestEastmoneyLiveContracts(t *testing.T) {
 	if os.Getenv("LIVE_DATA_TEST") == "" {
 		t.Skip("set LIVE_DATA_TEST=1 to check public endpoints")

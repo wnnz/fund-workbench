@@ -163,9 +163,8 @@ a { color: inherit; }
   .app-shell { display: block; padding-bottom: 62px; }
   .sidebar { display: none; }
   .main-content { padding: 18px 14px 32px; }
-  .mobile-nav { position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; height: 62px; display: grid; grid-template-columns: repeat(4,1fr); background: var(--sidebar-bg); border-top: 1px solid var(--sidebar-border); }
-  .mobile-nav.admin-mobile-nav { grid-template-columns: repeat(5, 1fr); }
-  .mobile-nav a, .mobile-nav button { display: grid; place-content: center; justify-items: center; gap: 3px; color: var(--sidebar-muted); font-size: 11px; text-decoration: none; border: 0; background: transparent; }
+  .mobile-nav { position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; height: 62px; display: flex; overflow-x: auto; overscroll-behavior-x: contain; background: var(--sidebar-bg); border-top: 1px solid var(--sidebar-border); }
+  .mobile-nav a, .mobile-nav button { flex: 0 0 76px; display: grid; place-content: center; justify-items: center; gap: 3px; color: var(--sidebar-muted); font-size: 11px; text-decoration: none; border: 0; background: transparent; }
   .mobile-nav a.router-link-active { color: #24272c; background: var(--sidebar-active); }
   .page-header { align-items: stretch; flex-direction: column; }
   .header-actions .button { flex: 1; }

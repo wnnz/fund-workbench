@@ -8,7 +8,7 @@ import (
 	"fundanalysis/backend/internal/domain"
 )
 
-const AdviceMethodVersion = "rules-v1"
+const AdviceMethodVersion = "rules-v2"
 
 type AdviceMetrics struct {
 	ResearchScore    *float64 `json:"researchScore,omitempty"`

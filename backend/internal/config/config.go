@@ -11,17 +11,18 @@ import (
 )
 
 type Config struct {
-	Environment       string
-	Host              string
-	Port              int
-	DatabaseURL       string
-	SessionCookieName string
-	SessionTTL        time.Duration
-	CookieSecure      bool
-	DataProvider      string
-	TushareToken      string
-	SyncTimezone      string
-	FrontendDist      string
+	Environment           string
+	Host                  string
+	Port                  int
+	DatabaseURL           string
+	SessionCookieName     string
+	SessionTTL            time.Duration
+	CookieSecure          bool
+	DataProvider          string
+	TushareToken          string
+	SyncTimezone          string
+	FrontendDist          string
+	AIConfigEncryptionKey string
 }
 
 func Load() (Config, error) {
@@ -45,17 +46,18 @@ func Load() (Config, error) {
 	}
 
 	cfg := Config{
-		Environment:       getenv("APP_ENV", "development"),
-		Host:              getenv("APP_HOST", "0.0.0.0"),
-		Port:              port,
-		DatabaseURL:       databaseURL,
-		SessionCookieName: getenv("SESSION_COOKIE_NAME", "fund_session"),
-		SessionTTL:        time.Duration(ttlHours) * time.Hour,
-		CookieSecure:      cookieSecure,
-		DataProvider:      getenv("DATA_PROVIDER", "eastmoney"),
-		TushareToken:      os.Getenv("TUSHARE_TOKEN"),
-		SyncTimezone:      getenv("SYNC_TIMEZONE", "Asia/Shanghai"),
-		FrontendDist:      getenv("FRONTEND_DIST", "frontend/dist"),
+		Environment:           getenv("APP_ENV", "development"),
+		Host:                  getenv("APP_HOST", "0.0.0.0"),
+		Port:                  port,
+		DatabaseURL:           databaseURL,
+		SessionCookieName:     getenv("SESSION_COOKIE_NAME", "fund_session"),
+		SessionTTL:            time.Duration(ttlHours) * time.Hour,
+		CookieSecure:          cookieSecure,
+		DataProvider:          getenv("DATA_PROVIDER", "eastmoney"),
+		TushareToken:          os.Getenv("TUSHARE_TOKEN"),
+		SyncTimezone:          getenv("SYNC_TIMEZONE", "Asia/Shanghai"),
+		FrontendDist:          getenv("FRONTEND_DIST", "frontend/dist"),
+		AIConfigEncryptionKey: os.Getenv("AI_CONFIG_ENCRYPTION_KEY"),
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("DATABASE_URL is required; copy .env.example to .env and set the PostgreSQL password")

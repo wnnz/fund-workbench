@@ -47,11 +47,11 @@ func (s *FundService) SyncRankings(ctx context.Context, progress func(int, strin
 	if _, err = s.Store.UpsertFunds(ctx, funds); err != nil {
 		return err
 	}
-	progress(55, fmt.Sprintf("正在写入 %d 条排行", len(rows)))
+	progress(55, fmt.Sprintf("正在写入 %d 条排行与每日净值", len(rows)))
 	if err = s.Store.UpsertRankings(ctx, rankingInputs); err != nil {
 		return err
 	}
-	progress(100, fmt.Sprintf("已同步 %d 条排行", len(rows)))
+	progress(100, fmt.Sprintf("已同步 %d 只基金的排行与每日净值", len(rows)))
 	return nil
 }
 
@@ -135,6 +135,28 @@ func (s *FundService) RefreshWatchlist(ctx context.Context, progress func(int, s
 	for i, code := range codes {
 		_ = s.RefreshFund(ctx, code, func(int, string) {})
 		progress(int(float64(i+1)/float64(len(codes))*100), fmt.Sprintf("已更新 %s", code))
+	}
+	return nil
+}
+
+func (s *FundService) RefreshResearchFunds(ctx context.Context, progress func(int, string)) error {
+	codes, err := s.Store.ListResearchFundCodes(ctx)
+	if err != nil {
+		return err
+	}
+	if len(codes) == 0 {
+		progress(100, "暂无已研究或自选基金")
+		return nil
+	}
+	succeeded := 0
+	for index, code := range codes {
+		if refreshErr := s.RefreshFund(ctx, code, func(int, string) {}); refreshErr == nil {
+			succeeded++
+		}
+		progress(int(float64(index+1)/float64(len(codes))*100), fmt.Sprintf("已更新 %d/%d 只研究基金", index+1, len(codes)))
+	}
+	if succeeded != len(codes) {
+		return fmt.Errorf("已更新 %d/%d 只研究基金，%d 只失败", succeeded, len(codes), len(codes)-succeeded)
 	}
 	return nil
 }

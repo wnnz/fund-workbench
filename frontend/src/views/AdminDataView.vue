@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { Database, ListRestart, RefreshCw, Sparkles, Star, Users } from '@lucide/vue'
+import { Database, ListRestart, Microscope, RefreshCw, Sparkles, Users } from '@lucide/vue'
 import { ApiError, get, post } from '@/api/client'
 import type { DataQuality, SyncJob } from '@/types'
 import { date } from '@/utils/format'
@@ -13,7 +13,7 @@ let timer: ReturnType<typeof setInterval> | undefined
 async function load(){try{const [jobData,qualityData]=await Promise.all([get<SyncJob[]>('/api/admin/jobs'),get<DataQuality>('/api/admin/data-quality')]);jobs.value=jobData.data;quality.value=qualityData.data}catch{error.value='数据状态加载失败'}}
 async function start(type:string){running.value=type;error.value='';try{await post(`/api/admin/sync/${type}`);await load()}catch(reason){error.value=reason instanceof ApiError?reason.message:'无法启动任务'}finally{running.value=''}}
 onMounted(()=>{load();timer=setInterval(load,3000)});onBeforeUnmount(()=>clearInterval(timer))
-const labels:Record<string,string>={sync_universe:'基金全集',sync_rankings:'基金排行',refresh_watchlist:'自选分析',refresh_advice_candidates:'建议候选池',refresh_fund:'单只基金'}
+const labels:Record<string,string>={sync_universe:'基金全集',sync_rankings:'全市场净值与排行',refresh_watchlist:'自选分析',refresh_research:'研究基金更新',refresh_advice_candidates:'建议候选池',refresh_fund:'单只基金'}
 </script>
 
 <template>
@@ -21,8 +21,8 @@ const labels:Record<string,string>={sync_universe:'基金全集',sync_rankings:'
     <header class="page-header"><div><h1>数据状态</h1></div><div class="header-actions"><RouterLink class="button" to="/admin/users"><Users :size="16" />用户管理</RouterLink></div></header>
     <div class="admin-actions">
       <button class="sync-action" type="button" :disabled="Boolean(running)" @click="start('sync-universe')"><Database :size="20" /><span><strong>同步基金全集</strong><small>每周自动执行</small></span></button>
-      <button class="sync-action" type="button" :disabled="Boolean(running)" @click="start('sync-rankings')"><ListRestart :size="20" /><span><strong>同步基金排行</strong><small>工作日 22:30</small></span></button>
-      <button class="sync-action" type="button" :disabled="Boolean(running)" @click="start('refresh-watchlist')"><Star :size="20" /><span><strong>更新全部自选</strong><small>净值、持仓与模型</small></span></button>
+      <button class="sync-action" type="button" :disabled="Boolean(running)" @click="start('sync-rankings')"><ListRestart :size="20" /><span><strong>同步全市场数据</strong><small>净值、涨跌与排行 · 工作日 22:30</small></span></button>
+      <button class="sync-action" type="button" :disabled="Boolean(running)" @click="start('refresh-research')"><Microscope :size="20" /><span><strong>更新研究基金</strong><small>已分析基金 + 全部自选 · 工作日 22:45</small></span></button>
       <button class="sync-action" type="button" :disabled="Boolean(running)" @click="start('refresh-advice-candidates')"><Sparkles :size="20" /><span><strong>构建建议池</strong><small>每类5只深度分析</small></span></button>
     </div>
     <div v-if="error" class="error-banner">{{ error }}</div>
