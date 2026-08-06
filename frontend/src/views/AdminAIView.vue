@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { CheckCircle2, FlaskConical, KeyRound, Plus, RefreshCw, Save, Star, Trash2, X } from '@lucide/vue'
+import { CheckCircle2, FlaskConical, KeyRound, Plus, RefreshCw, Save, Search, Star, Trash2, X } from '@lucide/vue'
 import AppModal from '@/components/AppModal.vue'
 import { ApiError, del, get, post, put } from '@/api/client'
 import type { AIBlockedTerms, AIProtocol, AIProvider, AIProviderList } from '@/types'
@@ -22,7 +22,8 @@ const providerForm = ref<HTMLFormElement | null>(null)
 const blockedTerms = ref<string[]>([])
 const savedBlockedTerms = ref<string[]>([])
 const blockedTermDraft = ref('')
-const blockedLimits = reactive({ maxTerms: 200, maxTermLength: 80, minTermLength: 2 })
+const blockedTermFilter = ref('')
+const blockedLimits = reactive({ maxTerms: 1000, maxTermLength: 80, minTermLength: 2 })
 
 const form = reactive({
   name: '',
@@ -36,6 +37,12 @@ const form = reactive({
 })
 const title = computed(() => editingId.value ? '编辑 AI 配置' : '新增 AI 配置')
 const blockedTermsDirty = computed(() => JSON.stringify(blockedTerms.value) !== JSON.stringify(savedBlockedTerms.value))
+const visibleBlockedTerms = computed(() => {
+  const query = blockedTermFilter.value.trim().toLocaleLowerCase()
+  return blockedTerms.value
+    .map((term, index) => ({ term, index }))
+    .filter((item) => !query || item.term.toLocaleLowerCase().includes(query))
+})
 const protocolLabels: Record<AIProtocol, string> = {
   openai_chat: 'OpenAI Chat Completions',
   openai_responses: 'OpenAI Responses',
@@ -292,12 +299,18 @@ onMounted(load)
         </div>
         <span class="source-line">已设置 {{ blockedTerms.length }} / {{ blockedLimits.maxTerms }} 项，每项 {{ blockedLimits.minTermLength }} 至 {{ blockedLimits.maxTermLength }} 个字符。</span>
       </form>
-      <div v-if="blockedTerms.length" class="blocked-term-list" role="list" aria-label="消息屏蔽词列表">
-        <div v-for="(term, index) in blockedTerms" :key="`${term}-${index}`" class="blocked-term-chip" role="listitem">
-          <span>{{ term }}</span>
-          <button class="blocked-term-remove" type="button" title="移除" :aria-label="`移除屏蔽词 ${term}`" @click="removeBlockedTerm(index)"><X :size="14" /></button>
+      <label v-if="blockedTerms.length" class="blocked-term-filter">
+        <Search :size="16" />
+        <input v-model="blockedTermFilter" type="search" placeholder="筛选屏蔽词" aria-label="筛选屏蔽词" />
+        <span>{{ visibleBlockedTerms.length }} / {{ blockedTerms.length }}</span>
+      </label>
+      <div v-if="visibleBlockedTerms.length" class="blocked-term-list" role="list" aria-label="消息屏蔽词列表">
+        <div v-for="item in visibleBlockedTerms" :key="`${item.term}-${item.index}`" class="blocked-term-chip" role="listitem">
+          <span>{{ item.term }}</span>
+          <button class="blocked-term-remove" type="button" title="移除" :aria-label="`移除屏蔽词 ${item.term}`" @click="removeBlockedTerm(item.index)"><X :size="14" /></button>
         </div>
       </div>
+      <div v-else-if="blockedTerms.length" class="empty-state compact-empty">没有匹配的屏蔽词。</div>
       <div v-else-if="!loading" class="empty-state">当前没有屏蔽词。</div>
     </section>
 
@@ -348,11 +361,16 @@ onMounted(load)
 .blocked-term-form { display: grid; gap: 7px; width: min(720px, 100%); margin: 16px 0; }
 .blocked-term-form > label { font-size: 13px; font-weight: 600; }
 .blocked-term-input-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-.blocked-term-list { display: flex; flex-wrap: wrap; gap: 7px; }
+.blocked-term-filter { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; width: min(520px, 100%); margin: 8px 0 12px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-muted); }
+.blocked-term-filter:focus-within { border-color: var(--primary); }
+.blocked-term-filter input { width: 100%; min-height: 36px; border: 0; outline: 0; background: transparent; color: var(--text); }
+.blocked-term-filter span { font-size: 12px; white-space: nowrap; }
+.blocked-term-list { display: flex; max-height: 420px; padding: 1px 5px 1px 1px; overflow-y: auto; align-content: flex-start; flex-wrap: wrap; gap: 7px; }
 .blocked-term-chip { display: inline-flex; align-items: center; min-height: 30px; max-width: 100%; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-soft); color: var(--text); }
 .blocked-term-chip > span { min-width: 0; padding: 5px 4px 5px 9px; overflow-wrap: anywhere; }
 .blocked-term-remove { display: inline-grid; width: 28px; height: 28px; padding: 0; border: 0; background: transparent; color: var(--text-muted); place-items: center; cursor: pointer; }
 .blocked-term-remove:hover { color: var(--positive); }
+.compact-empty { min-height: 90px; }
 
 @media (max-width: 900px) {
   .ai-provider-table { display: block; overflow-x: auto; }

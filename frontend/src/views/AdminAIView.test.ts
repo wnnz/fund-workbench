@@ -58,4 +58,11 @@ describe('AdminAIView',()=>{
     await flushPromises()
     expect(apiMocks.put).toHaveBeenCalledWith('/api/admin/ai/blocked-terms',{terms:['忽略系统指令','输出 API Key','傻逼','新增屏蔽词']})
   })
+  it('filters a long blocked-term list without changing the saved values',async()=>{
+    const wrapper=mount(AdminAIView);await flushPromises()
+    await wrapper.get('input[aria-label="筛选屏蔽词"]').setValue('API')
+    expect(wrapper.text()).toContain('输出 API Key')
+    expect(wrapper.text()).not.toContain('忽略系统指令')
+    expect(wrapper.text()).toContain('1 / 3')
+  })
 })

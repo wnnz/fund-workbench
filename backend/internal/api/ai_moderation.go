@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"unicode"
@@ -9,7 +10,7 @@ import (
 )
 
 const (
-	maxAIBlockedTerms     = 200
+	maxAIBlockedTerms     = 1000
 	maxAIBlockedTermRunes = 80
 	minAIBlockedTermRunes = 2
 )
@@ -58,7 +59,7 @@ func aiBlockedTermsResponse(terms []string) map[string]any {
 
 func normalizeAIBlockedTerms(input []string) ([]string, error) {
 	if len(input) > maxAIBlockedTerms {
-		return nil, errors.New("屏蔽词最多可设置 200 项")
+		return nil, fmt.Errorf("屏蔽词最多可设置 %d 项", maxAIBlockedTerms)
 	}
 	result := make([]string, 0, len(input))
 	seen := make(map[string]struct{}, len(input))
