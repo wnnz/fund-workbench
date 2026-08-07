@@ -98,23 +98,39 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_request", "请输入用户名和密码")
 		return
 	}
-	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	host := requestClientAddress(r)
 	key := host + ":" + strings.ToLower(input.Username)
 	if !s.limiter.Allow(key) {
+		_ = s.store.AddAudit(r.Context(), nil, "auth.login", "user", strings.TrimSpace(input.Username), map[string]any{
+			"success": false, "reason": "rate_limited", "ipAddress": host,
+		})
 		writeError(w, 429, "too_many_attempts", "登录失败次数过多，请15分钟后重试")
 		return
 	}
 	user, err := s.store.GetUserByUsername(r.Context(), input.Username)
 	if err != nil || !user.Active || !security.VerifyPassword(user.PasswordHash, input.Password) {
 		s.limiter.Failure(key)
+		var actorID *string
+		if user.ID != "" {
+			actorID = &user.ID
+		}
+		_ = s.store.AddAudit(r.Context(), actorID, "auth.login", "user", strings.TrimSpace(input.Username), map[string]any{
+			"success": false, "reason": "invalid_credentials", "ipAddress": host,
+		})
 		writeError(w, 401, "invalid_credentials", "用户名或密码错误")
 		return
 	}
 	s.limiter.Success(key)
 	if err = s.startSession(w, r, user.User); err != nil {
+		_ = s.store.AddAudit(r.Context(), &user.ID, "auth.login", "user", user.ID, map[string]any{
+			"success": false, "reason": "session_error", "ipAddress": host,
+		})
 		writeError(w, 500, "session_error", "无法创建会话")
 		return
 	}
+	_ = s.store.AddAudit(r.Context(), &user.ID, "auth.login", "user", user.ID, map[string]any{
+		"success": true, "ipAddress": host,
+	})
 	writeJSON(w, 200, user.User, nil)
 }
 
@@ -169,12 +185,24 @@ func (s *Server) changeMyPassword(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]bool{"updated": true}, nil)
 }
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	user := currentUser(r)
 	if cookie, err := r.Cookie(s.config.SessionCookieName); err == nil {
 		_ = s.store.RevokeSession(r.Context(), security.TokenHash(cookie.Value))
 	}
+	_ = s.store.AddAudit(r.Context(), &user.ID, "auth.logout", "user", user.ID, map[string]any{
+		"success": true, "ipAddress": requestClientAddress(r),
+	})
 	http.SetCookie(w, &http.Cookie{Name: s.config.SessionCookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
 	http.SetCookie(w, &http.Cookie{Name: "fund_csrf", Value: "", Path: "/", MaxAge: -1})
 	writeJSON(w, 200, map[string]bool{"loggedOut": true}, nil)
+}
+
+func requestClientAddress(r *http.Request) string {
+	address := strings.TrimSpace(r.RemoteAddr)
+	if host, _, err := net.SplitHostPort(address); err == nil {
+		return host
+	}
+	return address
 }
 
 func (s *Server) authenticate(next http.Handler) http.Handler {

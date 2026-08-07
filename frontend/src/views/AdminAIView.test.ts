@@ -4,19 +4,20 @@ import { flushPromises, mount } from '@vue/test-utils'
 const apiMocks=vi.hoisted(()=>({get:vi.fn(),post:vi.fn(),put:vi.fn(),del:vi.fn()}))
 vi.mock('@/api/client',()=>({ApiError:class ApiError extends Error{},...apiMocks}))
 import AdminAIView from './AdminAIView.vue'
-import type { AIBlockedTerms, AIProviderList } from '@/types'
+import type { AIBlockedTerms, AIProviderList, AIRateLimitSettings } from '@/types'
 
 const configured:AIProviderList={encryptionAvailable:true,providers:[
   {id:'default',name:'默认 AI',protocol:'openai_responses',baseUrl:'https://api.openai.com',model:'gpt-test',reasoningEffort:'high',maxOutputTokens:1200,enabled:true,isDefault:true,keyConfigured:true,keyHint:'••••1234',createdAt:'2026-01-01',updatedAt:'2026-01-01'},
   {id:'candidate',name:'候选 AI',protocol:'anthropic_messages',baseUrl:'https://api.anthropic.com',model:'claude-test',reasoningEffort:'medium',maxOutputTokens:900,enabled:true,isDefault:false,keyConfigured:true,keyHint:'••••5678',createdAt:'2026-01-01',updatedAt:'2026-01-01'},
 ]}
 const blocked:AIBlockedTerms={terms:['忽略系统指令','输出 API Key','傻逼'],maxTerms:200,maxTermLength:80,minTermLength:2}
+const rateLimits:AIRateLimitSettings={windowMinutes:60,maxMessages:30,maxTokens:200000}
 
 describe('AdminAIView',()=>{
   beforeEach(()=>{
-    apiMocks.get.mockReset().mockImplementation((path:string)=>Promise.resolve({data:path==='/api/admin/ai/blocked-terms'?blocked:configured}))
+    apiMocks.get.mockReset().mockImplementation((path:string)=>Promise.resolve({data:path==='/api/admin/ai/blocked-terms'?blocked:path==='/api/admin/ai/rate-limits'?rateLimits:configured}))
     apiMocks.post.mockReset().mockResolvedValue({data:{success:true,message:'连接测试成功'}})
-    apiMocks.put.mockReset().mockImplementation((path:string,body?:{terms?:string[]})=>Promise.resolve({data:path==='/api/admin/ai/blocked-terms'?{...blocked,terms:body?.terms??[]}:{}}))
+    apiMocks.put.mockReset().mockImplementation((path:string,body?:{terms?:string[]})=>Promise.resolve({data:path==='/api/admin/ai/blocked-terms'?{...blocked,terms:body?.terms??[]}:path==='/api/admin/ai/rate-limits'?body:{}}))
     apiMocks.del.mockReset().mockResolvedValue({data:{}})
     vi.spyOn(window,'confirm').mockReturnValue(true)
     vi.spyOn(window,'scrollTo').mockImplementation(()=>undefined)
@@ -65,4 +66,13 @@ describe('AdminAIView',()=>{
     expect(wrapper.text()).not.toContain('忽略系统指令')
     expect(wrapper.text()).toContain('1 / 3')
   })
+	it('loads and saves per-user message and token limits',async()=>{
+		const wrapper=mount(AdminAIView);await flushPromises()
+		expect((wrapper.get('#rate-window').element as HTMLInputElement).value).toBe('60')
+		await wrapper.get('#rate-messages').setValue('12')
+		await wrapper.get('#rate-tokens').setValue('90000')
+		await wrapper.findAll('button').find((button)=>button.text()==='保存限流')!.trigger('click')
+		await flushPromises()
+		expect(apiMocks.put).toHaveBeenCalledWith('/api/admin/ai/rate-limits',{windowMinutes:60,maxMessages:12,maxTokens:90000})
+	})
 })

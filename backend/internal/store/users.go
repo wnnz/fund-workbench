@@ -67,16 +67,29 @@ func (s *Store) RegisterUser(ctx context.Context, username, displayName, passwor
 	return user, nil
 }
 
-func (s *Store) ListUsers(ctx context.Context) ([]domain.User, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, username, display_name, role, active, risk_profile, created_at FROM users ORDER BY created_at`)
+func (s *Store) ListUsers(ctx context.Context) ([]domain.AdminUser, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT u.id,u.username,u.display_name,u.role,u.active,u.risk_profile,u.created_at,u.last_login_at,
+		COALESCE(usage.message_count,0),COALESCE(usage.total_tokens,0),COALESCE(usage.estimated,FALSE)
+		FROM users u
+		LEFT JOIN (
+			SELECT c.user_id,
+				COUNT(*) FILTER (WHERE m.role='user') AS message_count,
+				COALESCE(SUM(m.total_tokens) FILTER (WHERE m.role='assistant'),0) AS total_tokens,
+				COALESCE(BOOL_OR(m.token_usage_estimated) FILTER (WHERE m.role='assistant' AND m.total_tokens>0),FALSE) AS estimated
+			FROM ai_conversations c
+			JOIN ai_messages m ON m.conversation_id=c.id
+			GROUP BY c.user_id
+		) usage ON usage.user_id=u.id
+		ORDER BY u.created_at`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var result []domain.User
+	var result []domain.AdminUser
 	for rows.Next() {
-		var user domain.User
-		if err := rows.Scan(&user.ID, &user.Username, &user.DisplayName, &user.Role, &user.Active, &user.RiskProfile, &user.CreatedAt); err != nil {
+		var user domain.AdminUser
+		if err := rows.Scan(&user.ID, &user.Username, &user.DisplayName, &user.Role, &user.Active, &user.RiskProfile, &user.CreatedAt,
+			&user.LastLoginAt, &user.AIMessageCount, &user.AITotalTokens, &user.AIUsageEstimated); err != nil {
 			return nil, err
 		}
 		result = append(result, user)
@@ -168,10 +181,20 @@ func (s *Store) SetUserPassword(ctx context.Context, userID, passwordHash, keepS
 
 func (s *Store) CreateSession(ctx context.Context, userID, tokenHash, csrfHash string, expiresAt time.Time) (domain.Session, error) {
 	session := domain.Session{ID: uuid.NewString(), UserID: userID, TokenHash: tokenHash, CSRFHash: csrfHash, ExpiresAt: expiresAt}
-	_, err := s.db.ExecContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return session, err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `
 		INSERT INTO auth_sessions(id, user_id, token_hash, csrf_hash, expires_at)
-		VALUES($1,$2,$3,$4,$5)`, session.ID, userID, tokenHash, csrfHash, expiresAt)
-	return session, err
+		VALUES($1,$2,$3,$4,$5)`, session.ID, userID, tokenHash, csrfHash, expiresAt); err != nil {
+		return session, err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE users SET last_login_at=NOW() WHERE id=$1`, userID); err != nil {
+		return session, err
+	}
+	return session, tx.Commit()
 }
 
 func (s *Store) GetSession(ctx context.Context, tokenHash string) (domain.Session, domain.User, error) {

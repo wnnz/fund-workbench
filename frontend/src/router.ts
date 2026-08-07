@@ -24,6 +24,7 @@ const router = createRouter({
         { path: 'settings', name: 'settings', component: () => import('@/views/SettingsView.vue') },
         { path: 'admin/data', name: 'admin-data', component: () => import('@/views/AdminDataView.vue'), meta: { admin: true } },
         { path: 'admin/users', name: 'admin-users', component: () => import('@/views/AdminUsersView.vue'), meta: { admin: true } },
+        { path: 'admin/logs', name: 'admin-logs', component: () => import('@/views/AdminLogsView.vue'), meta: { admin: true } },
         { path: 'admin/settings', name: 'admin-settings', component: () => import('@/views/AdminSettingsView.vue'), meta: { admin: true } },
         { path: 'admin/ai', name: 'admin-ai', component: () => import('@/views/AdminAIView.vue'), meta: { admin: true } },
       ],

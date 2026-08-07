@@ -25,7 +25,7 @@ func TestClientStreamsSupportedProtocols(t *testing.T) {
 	}{
 		{
 			name: "OpenAI Chat Completions", protocol: domain.AIProtocolOpenAIChat, path: "/v1/chat/completions",
-			response: "data: {\"choices\":[{\"delta\":{\"content\":\"你\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"好\"},\"finish_reason\":\"stop\"}]}\n\n",
+			response: "data: {\"choices\":[{\"delta\":{\"content\":\"你\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"好\"},\"finish_reason\":\"stop\"}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":2,\"total_tokens\":14}}\n\ndata: [DONE]\n\n",
 			checkAuth: func(t *testing.T, header http.Header) {
 				if header.Get("Authorization") != "Bearer test-key" {
 					t.Fatal("missing bearer auth")
@@ -41,11 +41,15 @@ func TestClientStreamsSupportedProtocols(t *testing.T) {
 				if _, deprecated := body["max_tokens"]; deprecated {
 					t.Fatalf("deprecated max_tokens was sent: %#v", body)
 				}
+				streamOptions, _ := body["stream_options"].(map[string]any)
+				if streamOptions["include_usage"] != true {
+					t.Fatalf("stream usage was not requested: %#v", body)
+				}
 			},
 		},
 		{
 			name: "OpenAI Responses", protocol: domain.AIProtocolOpenAIResponses, path: "/v1/responses",
-			response: "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"你\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"好\"}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\"}\n\n",
+			response: "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"你\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"好\"}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":20,\"output_tokens\":3,\"total_tokens\":23}}}\n\n",
 			checkAuth: func(t *testing.T, header http.Header) {
 				if header.Get("Authorization") != "Bearer test-key" {
 					t.Fatal("missing bearer auth")
@@ -63,7 +67,7 @@ func TestClientStreamsSupportedProtocols(t *testing.T) {
 		},
 		{
 			name: "Claude Messages", protocol: domain.AIProtocolAnthropic, path: "/v1/messages",
-			response: "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"你\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"好\"}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+			response: "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":30,\"cache_read_input_tokens\":5,\"output_tokens\":0}}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"你\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"好\"}}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":4}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
 			checkAuth: func(t *testing.T, header http.Header) {
 				if header.Get("x-api-key") != "test-key" || header.Get("anthropic-version") != "2023-06-01" {
 					t.Fatal("missing anthropic auth")
@@ -100,9 +104,21 @@ func TestClientStreamsSupportedProtocols(t *testing.T) {
 			provider := domain.AIProvider{Protocol: test.protocol, BaseURL: server.URL, Model: "test-model", ReasoningEffort: "high", MaxOutputTokens: 128}
 			var content strings.Builder
 			done := false
+			var usage TokenUsage
 			err := NewClient().Stream(context.Background(), provider, "test-key", []Message{{Role: "system", Content: "system"}, {Role: "user", Content: "hello"}}, func(event Event) error {
 				content.WriteString(event.Delta)
 				done = done || event.Type == "done"
+				if event.Usage != nil {
+					if event.Usage.InputTokens > 0 {
+						usage.InputTokens = event.Usage.InputTokens
+					}
+					if event.Usage.OutputTokens > 0 {
+						usage.OutputTokens = event.Usage.OutputTokens
+					}
+					if event.Usage.TotalTokens > 0 {
+						usage.TotalTokens = event.Usage.TotalTokens
+					}
+				}
 				return nil
 			})
 			if err != nil {
@@ -110,6 +126,15 @@ func TestClientStreamsSupportedProtocols(t *testing.T) {
 			}
 			if content.String() != "你好" || !done {
 				t.Fatalf("content=%q done=%v", content.String(), done)
+			}
+			if usage.InputTokens == 0 || usage.OutputTokens == 0 {
+				t.Fatalf("usage was not parsed: %#v", usage)
+			}
+			if usage.TotalTokens < usage.InputTokens+usage.OutputTokens {
+				usage.TotalTokens = usage.InputTokens + usage.OutputTokens
+			}
+			if usage.TotalTokens != usage.InputTokens+usage.OutputTokens {
+				t.Fatalf("unexpected total usage: %#v", usage)
 			}
 		})
 	}

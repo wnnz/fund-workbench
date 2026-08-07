@@ -9,6 +9,10 @@ export interface User {
   active: boolean
   riskProfile: RiskProfile
   createdAt: string
+	lastLoginAt?: string
+	aiMessageCount?: number
+	aiTotalTokens?: number
+	aiUsageEstimated?: boolean
 }
 
 export interface ApiMeta {
@@ -205,9 +209,13 @@ export type AIProtocol = 'openai_chat'|'openai_responses'|'anthropic_messages'
 export interface AIProvider { id:string;name:string;protocol:AIProtocol;baseUrl:string;model:string;reasoningEffort?:string;maxOutputTokens:number;enabled:boolean;isDefault:boolean;keyConfigured:boolean;keyHint?:string;createdAt:string;updatedAt:string }
 export interface AIProviderList { providers:AIProvider[];encryptionAvailable:boolean }
 export interface AIBlockedTerms { terms:string[];maxTerms:number;maxTermLength:number;minTermLength:number }
+export interface AIRateLimitSettings { windowMinutes:number;maxMessages:number;maxTokens:number }
+export type AdminLogEventType = 'auth'|'user'|'ai_user_message'|'ai_assistant_message'|'ai_admin'|'system'|'sync_job'|'audit'
+export interface AdminLogEntry { id:string;eventType:AdminLogEventType;action:string;status:string;actorUserId?:string;actorUsername?:string;actorDisplayName?:string;targetType?:string;targetId?:string;message?:string;details:Record<string,unknown>;createdAt:string }
+export interface AdminLogPage { items:AdminLogEntry[];total:number;page:number;pageSize:number }
 export interface AIStatus { available:boolean;reason?:string;providerName?:string;model?:string;protocol?:AIProtocol }
 export interface AIConversation { id:string;providerId?:string;providerName:string;protocol:AIProtocol;model:string;portfolioId?:string;portfolioName?:string;riskProfile:RiskProfile;title:string;createdAt:string;updatedAt:string;lastMessageAt:string }
 export interface AIExplainTarget { key:string;label:string;displayValue:string;unit?:string;dataAsOf?:string;source?:string }
 export interface AIExplainContext { pageTitle:string;route:string;subject?:string;target?:AIExplainTarget;row?:Record<string,string>;filters?:Record<string,string>;portfolioSummary?:Record<string,string> }
-export interface AIMessage { id:string;conversationId:string;sequenceNumber:number;role:'user'|'assistant';content:string;targetSnapshot?:AIExplainContext;status:'streaming'|'complete'|'cancelled'|'error';providerName?:string;model?:string;errorCode?:string;createdAt:string;updatedAt:string }
+export interface AIMessage { id:string;conversationId:string;sequenceNumber:number;role:'user'|'assistant';content:string;targetSnapshot?:AIExplainContext;status:'streaming'|'complete'|'cancelled'|'error';providerName?:string;model?:string;errorCode?:string;inputTokens?:number;outputTokens?:number;totalTokens?:number;tokenUsageEstimated?:boolean;createdAt:string;updatedAt:string }
 export interface AIConversationDetail { conversation:AIConversation;messages:AIMessage[] }

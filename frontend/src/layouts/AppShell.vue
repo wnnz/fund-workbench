@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BarChart3, Bell, BriefcaseBusiness, ChevronUp, Database, FileText, GitCompareArrows, KeyRound, LogOut, Search, Settings, Sparkles, Star, Users } from '@lucide/vue'
+import { BarChart3, Bell, BriefcaseBusiness, ChevronUp, Database, FileText, GitCompareArrows, KeyRound, LogOut, ScrollText, Search, Settings, Sparkles, Star, Users } from '@lucide/vue'
 import { useAuthStore } from '@/stores/auth'
 import AIChatAssistant from '@/components/AIChatAssistant.vue'
 import ExplainSurface from '@/components/ExplainSurface.vue'
@@ -25,6 +25,7 @@ const adminNav = [
 ]
 const systemNav = [
   { to: '/admin/users', label: '用户管理', icon: Users },
+  { to: '/admin/logs', label: '系统日志', icon: ScrollText },
   { to: '/admin/settings', label: '系统参数', icon: Settings },
   { to: '/admin/ai', label: 'AI 管理', icon: Sparkles },
 ]

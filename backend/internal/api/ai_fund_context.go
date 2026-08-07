@@ -33,6 +33,7 @@ type aiFundDatabaseContext struct {
 	Fund                *domain.Fund                   `json:"fund,omitempty"`
 	LatestAnalysis      *domain.AnalysisSnapshot       `json:"latestAnalysis,omitempty"`
 	FullHistoryMetrics  *domain.Metrics                `json:"fullHistoryMetrics,omitempty"`
+	DecisionSupport     *aiFundDecisionSupport         `json:"decisionSupport,omitempty"`
 	ConditionalAnalysis *analytics.ConditionalAnalysis `json:"conditionalAnalysis,omitempty"`
 	NAV                 aiFundNAVContext               `json:"nav"`
 	Holdings            []domain.Holding               `json:"holdings"`
@@ -44,7 +45,13 @@ type aiFundDatabaseContext struct {
 	ContextTruncated    bool                           `json:"contextTruncated"`
 }
 
-func (s *Server) buildAIFundDatabaseContext(ctx context.Context, userID string, page *aiExplainContext) string {
+type aiFundDecisionSupport struct {
+	MethodVersion     string               `json:"methodVersion"`
+	ProductAssessment analytics.FundAdvice `json:"productAssessment"`
+	RiskPolicy        analytics.RiskPolicy `json:"riskPolicy"`
+}
+
+func (s *Server) buildAIFundDatabaseContext(ctx context.Context, userID, riskProfile string, page *aiExplainContext) string {
 	code := fundCodeFromAIContext(page)
 	if code == "" {
 		return ""
@@ -132,7 +139,31 @@ func (s *Server) buildAIFundDatabaseContext(ctx context.Context, userID string, 
 	} else {
 		payload.DataStatus["alertRules"] = "read_failed"
 	}
+	decisionFund := fund
+	if payload.LatestAnalysis != nil {
+		analysis := *payload.LatestAnalysis
+		decisionFund.Analysis = &analysis
+	} else if payload.FullHistoryMetrics != nil {
+		asOf := payload.GeneratedAt
+		if parsed, parseErr := time.Parse("2006-01-02", payload.FullHistoryMetrics.LastDate); parseErr == nil {
+			asOf = parsed
+		}
+		decisionFund.Analysis = &domain.AnalysisSnapshot{AsOf: asOf, Metrics: *payload.FullHistoryMetrics, Coverage: "full_nav_history", Source: fund.Source}
+	}
+	decisionSupport := buildAIFundDecisionSupport(decisionFund, riskProfile, payload.GeneratedAt)
+	payload.DecisionSupport = &decisionSupport
 	return boundedAIFundDatabaseContext(payload)
+}
+
+func buildAIFundDecisionSupport(fund domain.Fund, riskProfile string, now time.Time) aiFundDecisionSupport {
+	if !domain.ValidRiskProfile(riskProfile) {
+		riskProfile = domain.RiskBalanced
+	}
+	return aiFundDecisionSupport{
+		MethodVersion:     analytics.AdviceMethodVersion,
+		ProductAssessment: analytics.EvaluateFund(fund, nil, now),
+		RiskPolicy:        analytics.PolicyForRiskProfile(riskProfile),
+	}
 }
 
 func fundCodeFromAIContext(value *aiExplainContext) string {
@@ -245,10 +276,16 @@ func boundedAIFundDatabaseContext(payload aiFundDatabaseContext) string {
 				Fund                *domain.Fund                   `json:"fund,omitempty"`
 				LatestAnalysis      *domain.AnalysisSnapshot       `json:"latestAnalysis,omitempty"`
 				FullHistoryMetrics  *domain.Metrics                `json:"fullHistoryMetrics,omitempty"`
+				DecisionSupport     *aiFundDecisionSupport         `json:"decisionSupport,omitempty"`
 				ConditionalAnalysis *analytics.ConditionalAnalysis `json:"conditionalAnalysis,omitempty"`
 				DataStatus          map[string]string              `json:"dataStatus"`
 				ContextTruncated    bool                           `json:"contextTruncated"`
-			}{payload.GeneratedAt, payload.FundCode, payload.Fund, payload.LatestAnalysis, payload.FullHistoryMetrics, payload.ConditionalAnalysis, payload.DataStatus, true}
+			}{
+				GeneratedAt: payload.GeneratedAt, FundCode: payload.FundCode, Fund: payload.Fund,
+				LatestAnalysis: payload.LatestAnalysis, FullHistoryMetrics: payload.FullHistoryMetrics,
+				DecisionSupport: payload.DecisionSupport, ConditionalAnalysis: payload.ConditionalAnalysis,
+				DataStatus: payload.DataStatus, ContextTruncated: true,
+			}
 			encoded, fallbackErr := json.Marshal(fallback)
 			if fallbackErr == nil && len(encoded) <= maxAIFundContextBytes {
 				return string(encoded)

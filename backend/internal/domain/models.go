@@ -12,6 +12,14 @@ type User struct {
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
+type AdminUser struct {
+	User
+	LastLoginAt      *time.Time `json:"lastLoginAt,omitempty"`
+	AIMessageCount   int64      `json:"aiMessageCount"`
+	AITotalTokens    int64      `json:"aiTotalTokens"`
+	AIUsageEstimated bool       `json:"aiUsageEstimated"`
+}
+
 type UserWithPassword struct {
 	User
 	PasswordHash string

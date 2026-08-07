@@ -76,16 +76,27 @@ type AIConversation struct {
 }
 
 type AIMessage struct {
-	ID             string          `json:"id"`
-	ConversationID string          `json:"conversationId"`
-	SequenceNumber int64           `json:"sequenceNumber"`
-	Role           string          `json:"role"`
-	Content        string          `json:"content"`
-	TargetSnapshot json.RawMessage `json:"targetSnapshot,omitempty"`
-	Status         string          `json:"status"`
-	ProviderName   string          `json:"providerName,omitempty"`
-	Model          string          `json:"model,omitempty"`
-	ErrorCode      string          `json:"errorCode,omitempty"`
-	CreatedAt      time.Time       `json:"createdAt"`
-	UpdatedAt      time.Time       `json:"updatedAt"`
+	ID                  string          `json:"id"`
+	ConversationID      string          `json:"conversationId"`
+	SequenceNumber      int64           `json:"sequenceNumber"`
+	Role                string          `json:"role"`
+	Content             string          `json:"content"`
+	TargetSnapshot      json.RawMessage `json:"targetSnapshot,omitempty"`
+	Status              string          `json:"status"`
+	ProviderName        string          `json:"providerName,omitempty"`
+	Model               string          `json:"model,omitempty"`
+	ErrorCode           string          `json:"errorCode,omitempty"`
+	InputTokens         int64           `json:"inputTokens,omitempty"`
+	OutputTokens        int64           `json:"outputTokens,omitempty"`
+	TotalTokens         int64           `json:"totalTokens,omitempty"`
+	TokenUsageEstimated bool            `json:"tokenUsageEstimated,omitempty"`
+	CreatedAt           time.Time       `json:"createdAt"`
+	UpdatedAt           time.Time       `json:"updatedAt"`
+}
+
+type AITokenUsage struct {
+	InputTokens  int64 `json:"inputTokens"`
+	OutputTokens int64 `json:"outputTokens"`
+	TotalTokens  int64 `json:"totalTokens"`
+	Estimated    bool  `json:"estimated"`
 }

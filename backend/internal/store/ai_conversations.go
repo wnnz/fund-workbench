@@ -155,7 +155,13 @@ func (s *Store) CreateAIMessage(ctx context.Context, conversationID, role, conte
 }
 
 func (s *Store) UpdateAIMessage(ctx context.Context, id, content, status, errorCode string) error {
-	result, err := s.db.ExecContext(ctx, `UPDATE ai_messages SET content=$2,status=$3,error_code=$4,updated_at=NOW() WHERE id=$1`, id, content, status, errorCode)
+	return s.UpdateAIMessageWithUsage(ctx, id, content, status, errorCode, domain.AITokenUsage{})
+}
+
+func (s *Store) UpdateAIMessageWithUsage(ctx context.Context, id, content, status, errorCode string, usage domain.AITokenUsage) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE ai_messages SET content=$2,status=$3,error_code=$4,
+		input_tokens=$5,output_tokens=$6,total_tokens=$7,token_usage_estimated=$8,updated_at=NOW() WHERE id=$1`,
+		id, content, status, errorCode, usage.InputTokens, usage.OutputTokens, usage.TotalTokens, usage.Estimated)
 	if err != nil {
 		return err
 	}
@@ -166,11 +172,13 @@ func (s *Store) UpdateAIMessage(ctx context.Context, id, content, status, errorC
 }
 
 func (s *Store) ListAIMessages(ctx context.Context, conversationID string, limit int) ([]domain.AIMessage, error) {
-	query := `SELECT id,conversation_id,sequence_number,role,content,target_snapshot,status,provider_name,model,error_code,created_at,updated_at
+	query := `SELECT id,conversation_id,sequence_number,role,content,target_snapshot,status,provider_name,model,error_code,
+		input_tokens,output_tokens,total_tokens,token_usage_estimated,created_at,updated_at
 		FROM ai_messages WHERE conversation_id=$1 ORDER BY sequence_number`
 	args := []any{conversationID}
 	if limit > 0 {
-		query = `SELECT id,conversation_id,sequence_number,role,content,target_snapshot,status,provider_name,model,error_code,created_at,updated_at FROM (
+		query = `SELECT id,conversation_id,sequence_number,role,content,target_snapshot,status,provider_name,model,error_code,
+			input_tokens,output_tokens,total_tokens,token_usage_estimated,created_at,updated_at FROM (
 			SELECT * FROM ai_messages WHERE conversation_id=$1 ORDER BY sequence_number DESC LIMIT $2
 		) recent ORDER BY sequence_number`
 		args = append(args, limit)
@@ -185,6 +193,7 @@ func (s *Store) ListAIMessages(ctx context.Context, conversationID string, limit
 		var item domain.AIMessage
 		if err = rows.Scan(&item.ID, &item.ConversationID, &item.SequenceNumber, &item.Role, &item.Content,
 			&item.TargetSnapshot, &item.Status, &item.ProviderName, &item.Model, &item.ErrorCode,
+			&item.InputTokens, &item.OutputTokens, &item.TotalTokens, &item.TokenUsageEstimated,
 			&item.CreatedAt, &item.UpdatedAt); err != nil {
 			return nil, err
 		}

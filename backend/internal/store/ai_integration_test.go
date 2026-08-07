@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
+	"time"
 
 	"fundanalysis/backend/internal/database"
 	"fundanalysis/backend/internal/domain"
@@ -33,6 +35,10 @@ func TestAIProviderConversationAndOwnershipPostgres(t *testing.T) {
 	}
 	user2, err := st.CreateUser(ctx, "ai_other_"+suffix[:8], "AI Other", "hash", "member")
 	if err != nil {
+		t.Fatal(err)
+	}
+	tokenSeed := strings.ReplaceAll(suffix, "-", "")
+	if _, err = st.CreateSession(ctx, user1.ID, tokenSeed+tokenSeed, strings.Repeat("b", 64), time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	var originalDefault string
@@ -120,15 +126,36 @@ func TestAIProviderConversationAndOwnershipPostgres(t *testing.T) {
 	if err = st.DeleteAIProvider(ctx, provider2.ID); !errors.Is(err, ErrDefaultProviderProtected) {
 		t.Fatalf("expected default delete protection, got %v", err)
 	}
-	message, err := st.CreateAIMessage(ctx, conversation.ID, "assistant", "partial", map[string]string{"target": "value"}, "streaming", provider1.Name, conversation.Model)
+	if _, err = st.CreateAIMessage(ctx, conversation.ID, "user", "question", map[string]string{"target": "value"}, "complete", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	message, err := st.CreateAIMessage(ctx, conversation.ID, "assistant", "partial", map[string]string{}, "streaming", provider1.Name, conversation.Model)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = st.UpdateAIMessage(ctx, message.ID, "partial answer", "cancelled", "cancelled"); err != nil {
+	if err = st.UpdateAIMessageWithUsage(ctx, message.ID, "partial answer", "cancelled", "cancelled", domain.AITokenUsage{InputTokens: 12, OutputTokens: 3, TotalTokens: 15}); err != nil {
 		t.Fatal(err)
 	}
 	messages, err := st.ListAIMessages(ctx, conversation.ID, 20)
-	if err != nil || len(messages) != 1 || messages[0].Status != "cancelled" || messages[0].Content != "partial answer" {
+	if err != nil || len(messages) != 2 || messages[1].Status != "cancelled" || messages[1].Content != "partial answer" || messages[1].TotalTokens != 15 {
 		t.Fatalf("cancelled message not preserved: %+v %v", messages, err)
+	}
+	usage, err := st.GetAIRateLimitUsage(ctx, user1.ID, time.Now().Add(-time.Hour))
+	if err != nil || usage.MessageCount != 1 || usage.TotalTokens != 15 {
+		t.Fatalf("AI usage was not aggregated: %+v %v", usage, err)
+	}
+	users, err := st.ListUsers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var adminUser *domain.AdminUser
+	for index := range users {
+		if users[index].ID == user1.ID {
+			adminUser = &users[index]
+			break
+		}
+	}
+	if adminUser == nil || adminUser.LastLoginAt == nil || adminUser.AIMessageCount != 1 || adminUser.AITotalTokens != 15 {
+		t.Fatalf("admin user statistics missing: %+v", adminUser)
 	}
 }

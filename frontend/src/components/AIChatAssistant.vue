@@ -7,24 +7,26 @@ import { useAIChatStore } from '@/stores/aiChat'
 import SafeMarkdown from '@/components/SafeMarkdown.vue'
 import type { AIExplainContext, RiskProfile } from '@/types'
 
-const route=useRoute();const chat=useAIChatStore();const draft=ref('');const historyOpen=ref(false);const messageList=ref<HTMLElement|null>(null)
+const route=useRoute();const chat=useAIChatStore();const draft=ref('');const historyOpen=ref(false);const messageList=ref<HTMLElement|null>(null);const followLatest=ref(true)
 const riskLabels:Record<RiskProfile,string>={cautious:'谨慎',steady:'稳健',balanced:'平衡',growth:'成长',aggressive:'进取'}
 const canSend=computed(()=>draft.value.trim().length>0&&!chat.streaming&&Boolean(chat.status?.available))
 const quickPrompts=computed(()=>chat.target?.target?[`这个 ${chat.target.target.label} 是什么意思？`,'这个数据是怎么计算出来的？','它对当前研究结论有什么影响？']:['解释当前页面最重要的数据','当前数据有哪些证据和局限？'])
 
 function preferredPortfolio(){const current=document.querySelector<HTMLElement>('[data-ai-portfolio-id]')?.dataset.aiPortfolioId;if(current)return current;return chat.portfolios.length===1?chat.portfolios[0]?.id||'':''}
-function prepareNewConversation(){chat.selectedPortfolioId=preferredPortfolio();chat.currentConversation=null;chat.messages=[];historyOpen.value=false;chat.error='';void chat.refreshPortfolios()}
-function openChat(){if(!chat.currentConversation){chat.selectedPortfolioId=preferredPortfolio();void chat.refreshPortfolios()}chat.open=true}
+function prepareNewConversation(){followLatest.value=true;chat.selectedPortfolioId=preferredPortfolio();chat.currentConversation=null;chat.messages=[];historyOpen.value=false;chat.error='';void chat.refreshPortfolios()}
+function openChat(){if(!chat.currentConversation){chat.selectedPortfolioId=preferredPortfolio();void chat.refreshPortfolios()}followLatest.value=true;chat.open=true;void scrollToLatest(true)}
 function newConversation(){if(chat.streaming){chat.stop();return}prepareNewConversation()}
-async function selectConversation(id:string){await chat.loadConversation(id);historyOpen.value=false}
+async function selectConversation(id:string){followLatest.value=true;await chat.loadConversation(id);historyOpen.value=false;await scrollToLatest(true)}
 async function removeConversation(id:string){if(!window.confirm('删除后无法恢复这段聊天记录，确定继续吗？'))return;await chat.deleteConversation(id)}
 function currentPageContext():AIExplainContext{const heading=document.querySelector<HTMLElement>('.main-content h1')?.textContent?.trim()||String(route.name||'业务页面');return {pageTitle:heading,route:route.fullPath,subject:heading}}
-async function send(){const value=draft.value.trim();if(!value)return;draft.value='';try{await chat.send(value,currentPageContext())}catch(reason){chat.error=reason instanceof ApiError?reason.message:'暂时无法发送问题'}}
+async function send(){const value=draft.value.trim();if(!value)return;draft.value='';followLatest.value=true;try{await chat.send(value,currentPageContext())}catch(reason){chat.error=reason instanceof ApiError?reason.message:'暂时无法发送问题'}}
 function keydown(event:KeyboardEvent){if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();void send()}}
 function usePrompt(value:string){draft.value=value}
 function statusLabel(status:string){return status==='cancelled'?'已停止':status==='error'?'生成失败':status==='streaming'?'生成中':''}
+function onMessageScroll(){const list=messageList.value;if(list)followLatest.value=list.scrollHeight-list.scrollTop-list.clientHeight<=48}
+async function scrollToLatest(force=false){await nextTick();const list=messageList.value;if(list&&(force||followLatest.value))list.scrollTop=list.scrollHeight}
 onMounted(()=>{void(chat.initialized?chat.refreshStatus():chat.initialize())})
-watch(()=>[chat.messages.length,chat.messages[chat.messages.length-1]?.content],async()=>{await nextTick();if(messageList.value)messageList.value.scrollTop=messageList.value.scrollHeight})
+watch(()=>[chat.messages.length,chat.messages[chat.messages.length-1]?.content],()=>scrollToLatest())
 </script>
 
 <template>
@@ -38,7 +40,7 @@ watch(()=>[chat.messages.length,chat.messages[chat.messages.length-1]?.content],
       <div v-if="chat.currentConversation" class="ai-chat-pins"><span>{{chat.currentConversation.providerName}} · {{chat.currentConversation.model}}</span><span>{{riskLabels[chat.currentConversation.riskProfile]}}</span><span>{{chat.currentConversation.portfolioName||'未绑定组合'}}</span></div>
       <div v-else class="ai-new-context"><label><span>本次会话的模拟组合</span><select v-model="chat.selectedPortfolioId" class="select-input"><option value="">不绑定组合</option><option v-for="item in chat.portfolios" :key="item.id" :value="item.id">{{item.name}}</option></select></label><small>发送首条消息后，AI、组合与风险档位将固定。</small></div>
 
-      <div ref="messageList" class="ai-message-list">
+      <div ref="messageList" class="ai-message-list" @scroll="onMessageScroll">
         <div v-if="!chat.status?.available" class="ai-unavailable"><Bot :size="25"/><strong>AI 助手暂不可用</strong><span>{{chat.status?.reason||'请联系管理员完成 AI 配置。'}}</span></div>
         <div v-else-if="!chat.messages.length" class="ai-welcome"><Bot :size="28"/><strong>对当前研究数据直接提问</strong><span>将鼠标移到指标或表格单元格，或点击图表数据点，再选择出现的问 AI 按钮。</span></div>
         <article v-for="message in chat.messages" :key="message.id" :class="['ai-message',message.role]">

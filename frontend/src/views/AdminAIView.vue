@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { CheckCircle2, FlaskConical, KeyRound, Plus, RefreshCw, Save, Search, Star, Trash2, X } from '@lucide/vue'
+import { CheckCircle2, FlaskConical, Gauge, KeyRound, Plus, RefreshCw, Save, Search, Star, Trash2, X } from '@lucide/vue'
 import AppModal from '@/components/AppModal.vue'
 import { ApiError, del, get, post, put } from '@/api/client'
-import type { AIBlockedTerms, AIProtocol, AIProvider, AIProviderList } from '@/types'
+import type { AIBlockedTerms, AIProtocol, AIProvider, AIProviderList, AIRateLimitSettings } from '@/types'
 
 const providers = ref<AIProvider[]>([])
 const encryptionAvailable = ref(true)
 const loading = ref(true)
 const saving = ref(false)
 const savingBlockedTerms = ref(false)
+const savingRateLimits = ref(false)
 const testing = ref('')
 const testingForm = ref(false)
 const message = ref('')
@@ -24,6 +25,8 @@ const savedBlockedTerms = ref<string[]>([])
 const blockedTermDraft = ref('')
 const blockedTermFilter = ref('')
 const blockedLimits = reactive({ maxTerms: 1000, maxTermLength: 80, minTermLength: 2 })
+const rateLimits = reactive<AIRateLimitSettings>({ windowMinutes: 60, maxMessages: 30, maxTokens: 200000 })
+const savedRateLimits = ref<AIRateLimitSettings>({ ...rateLimits })
 
 const form = reactive({
   name: '',
@@ -37,6 +40,7 @@ const form = reactive({
 })
 const title = computed(() => editingId.value ? '编辑 AI 配置' : '新增 AI 配置')
 const blockedTermsDirty = computed(() => JSON.stringify(blockedTerms.value) !== JSON.stringify(savedBlockedTerms.value))
+const rateLimitsDirty = computed(() => JSON.stringify(rateLimits) !== JSON.stringify(savedRateLimits.value))
 const visibleBlockedTerms = computed(() => {
   const query = blockedTermFilter.value.trim().toLocaleLowerCase()
   return blockedTerms.value
@@ -71,11 +75,17 @@ async function loadBlockedTerms() {
   })
 }
 
+async function loadRateLimits() {
+  const payload = (await get<AIRateLimitSettings>('/api/admin/ai/rate-limits')).data
+  Object.assign(rateLimits, payload)
+  savedRateLimits.value = { ...payload }
+}
+
 async function load() {
   loading.value = true
   error.value = ''
   try {
-    await Promise.all([loadProviders(), loadBlockedTerms()])
+    await Promise.all([loadProviders(), loadBlockedTerms(), loadRateLimits()])
   } catch (reason) {
     error.value = reason instanceof ApiError ? reason.message : 'AI 配置加载失败'
   } finally {
@@ -230,6 +240,22 @@ async function saveBlockedTerms() {
   }
 }
 
+async function saveRateLimits() {
+  savingRateLimits.value = true
+  message.value = ''
+  error.value = ''
+  try {
+    const payload = (await put<AIRateLimitSettings>('/api/admin/ai/rate-limits', { ...rateLimits })).data
+    Object.assign(rateLimits, payload)
+    savedRateLimits.value = { ...payload }
+    message.value = 'AI 用户限流已保存'
+  } catch (reason) {
+    error.value = reason instanceof ApiError ? reason.message : 'AI 用户限流保存失败'
+  } finally {
+    savingRateLimits.value = false
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -279,6 +305,23 @@ onMounted(load)
         </tbody>
       </table>
       <div v-else class="empty-state"><Plus :size="22" />尚未配置 AI，请先创建第一项。</div>
+    </section>
+
+    <section class="section rate-limit-section">
+      <div class="section-header rate-limit-header">
+        <div>
+          <h2><Gauge :size="18" />用户限流</h2>
+          <span class="source-line">按登录用户统计滑动时间窗口；消息数或 Token 任一达到上限后拒绝新请求。</span>
+        </div>
+        <button class="button primary" type="button" :disabled="loading || savingRateLimits || !rateLimitsDirty" @click="saveRateLimits">
+          <Save :size="16" />{{ savingRateLimits ? '正在保存' : '保存限流' }}
+        </button>
+      </div>
+      <div class="rate-limit-grid">
+        <div class="field"><label for="rate-window">统计窗口（分钟）</label><input id="rate-window" v-model.number="rateLimits.windowMinutes" class="text-input" type="number" min="1" max="10080" required /></div>
+        <div class="field"><label for="rate-messages">最多消息数</label><input id="rate-messages" v-model.number="rateLimits.maxMessages" class="text-input" type="number" min="0" max="10000" required /><small>填 0 关闭消息数限制</small></div>
+        <div class="field"><label for="rate-tokens">最多 Token</label><input id="rate-tokens" v-model.number="rateLimits.maxTokens" class="text-input" type="number" min="0" max="1000000000" step="1000" required /><small>填 0 关闭 Token 限制</small></div>
+      </div>
     </section>
 
     <section class="section blocked-terms-section">
@@ -354,6 +397,12 @@ onMounted(load)
 .ai-provider-table td:nth-child(6) span { display: inline-flex; align-items: center; gap: 4px; }
 .table-actions { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
 .icon-button.danger { color: var(--positive); }
+.rate-limit-section { padding-bottom: 22px; }
+.rate-limit-header { align-items: flex-start; gap: 16px; }
+.rate-limit-header h2 { display: flex; align-items: center; gap: 7px; }
+.rate-limit-header .source-line { display: block; margin-top: 5px; line-height: 1.5; }
+.rate-limit-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 220px)); gap: 14px; margin-top: 16px; }
+.rate-limit-grid small { display: block; margin-top: 5px; color: var(--text-muted); }
 .blocked-terms-section { padding-bottom: 22px; }
 .blocked-terms-header { align-items: flex-start; gap: 16px; }
 .blocked-terms-header > div { min-width: 0; }
@@ -384,5 +433,8 @@ onMounted(load)
   .blocked-terms-header { align-items: stretch; }
   .blocked-terms-header .button { width: 100%; }
   .blocked-term-input-row { grid-template-columns: 1fr; }
+	.rate-limit-header { align-items: stretch; }
+	.rate-limit-header .button { width: 100%; }
+	.rate-limit-grid { grid-template-columns: 1fr; }
 }
 </style>

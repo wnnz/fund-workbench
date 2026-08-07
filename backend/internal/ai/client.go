@@ -35,6 +35,13 @@ type Message struct {
 type Event struct {
 	Type  string
 	Delta string
+	Usage *TokenUsage
+}
+
+type TokenUsage struct {
+	InputTokens  int64
+	OutputTokens int64
+	TotalTokens  int64
 }
 
 type ProviderError struct {
@@ -163,6 +170,7 @@ func providerRequestBody(provider domain.AIProvider, messages []Message) ([]byte
 	case domain.AIProtocolOpenAIChat:
 		payload := map[string]any{
 			"model": provider.Model, "messages": messages, "stream": true, "max_completion_tokens": provider.MaxOutputTokens,
+			"stream_options": map[string]bool{"include_usage": true},
 		}
 		if provider.ReasoningEffort != "" {
 			payload["reasoning_effort"] = provider.ReasoningEffort
@@ -271,6 +279,11 @@ func parseProviderEvent(protocol, eventName, data string, onEvent func(Event) er
 	}
 	switch protocol {
 	case domain.AIProtocolOpenAIChat:
+		if usage := parseTokenUsage(payload["usage"], false); usage != nil {
+			if err := onEvent(Event{Type: "usage", Usage: usage}); err != nil {
+				return err
+			}
+		}
 		choices, _ := payload["choices"].([]any)
 		for _, choiceValue := range choices {
 			choice, _ := choiceValue.(map[string]any)
@@ -296,6 +309,12 @@ func parseProviderEvent(protocol, eventName, data string, onEvent func(Event) er
 				return onEvent(Event{Type: "delta", Delta: text})
 			}
 		case "response.completed", "response.incomplete":
+			response, _ := payload["response"].(map[string]any)
+			if usage := parseTokenUsage(response["usage"], false); usage != nil {
+				if err := onEvent(Event{Type: "usage", Usage: usage}); err != nil {
+					return err
+				}
+			}
 			return onEvent(Event{Type: "done"})
 		case "error", "response.failed":
 			return &ProviderError{Message: nestedErrorMessage(payload)}
@@ -306,6 +325,15 @@ func parseProviderEvent(protocol, eventName, data string, onEvent func(Event) er
 			typeName = eventName
 		}
 		switch typeName {
+		case "message_start":
+			message, _ := payload["message"].(map[string]any)
+			if usage := parseTokenUsage(message["usage"], true); usage != nil {
+				return onEvent(Event{Type: "usage", Usage: usage})
+			}
+		case "message_delta":
+			if usage := parseTokenUsage(payload["usage"], true); usage != nil {
+				return onEvent(Event{Type: "usage", Usage: usage})
+			}
 		case "content_block_delta":
 			delta, _ := payload["delta"].(map[string]any)
 			if deltaType, _ := delta["type"].(string); deltaType == "text_delta" {
@@ -320,6 +348,63 @@ func parseProviderEvent(protocol, eventName, data string, onEvent func(Event) er
 		}
 	}
 	return nil
+}
+
+func parseTokenUsage(value any, includeAnthropicCacheTokens bool) *TokenUsage {
+	payload, ok := value.(map[string]any)
+	if !ok {
+		return nil
+	}
+	_, hasInput := payload["input_tokens"]
+	_, hasPrompt := payload["prompt_tokens"]
+	_, hasOutput := payload["output_tokens"]
+	_, hasCompletion := payload["completion_tokens"]
+	_, hasTotal := payload["total_tokens"]
+	if !hasInput && !hasPrompt && !hasOutput && !hasCompletion && !hasTotal {
+		return nil
+	}
+	usage := &TokenUsage{
+		InputTokens:  tokenCount(payload["input_tokens"]),
+		OutputTokens: tokenCount(payload["output_tokens"]),
+		TotalTokens:  tokenCount(payload["total_tokens"]),
+	}
+	if !hasInput {
+		usage.InputTokens = tokenCount(payload["prompt_tokens"])
+	}
+	if !hasOutput {
+		usage.OutputTokens = tokenCount(payload["completion_tokens"])
+	}
+	if includeAnthropicCacheTokens {
+		usage.InputTokens += tokenCount(payload["cache_creation_input_tokens"])
+		usage.InputTokens += tokenCount(payload["cache_read_input_tokens"])
+	}
+	if !hasTotal {
+		usage.TotalTokens = usage.InputTokens + usage.OutputTokens
+	}
+	return usage
+}
+
+func tokenCount(value any) int64 {
+	switch typed := value.(type) {
+	case float64:
+		if typed > 0 {
+			return int64(typed)
+		}
+	case json.Number:
+		parsed, _ := typed.Int64()
+		if parsed > 0 {
+			return parsed
+		}
+	case int64:
+		if typed > 0 {
+			return typed
+		}
+	case int:
+		if typed > 0 {
+			return int64(typed)
+		}
+	}
+	return 0
 }
 
 func providerErrorMessage(body []byte) string {

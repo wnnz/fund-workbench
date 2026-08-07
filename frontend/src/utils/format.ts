@@ -22,6 +22,15 @@ export function date(value?: string): string {
   return value ? value.slice(0, 10) : '—'
 }
 
+export function dateTime(value?: string): string {
+  if (!value) return '—'
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return '—'
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(parsed)
+}
+
 export function returnClass(value?: number): string {
   if (value === undefined || value === 0) return ''
   return value > 0 ? 'positive' : 'negative'

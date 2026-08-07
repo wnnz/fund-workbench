@@ -37,7 +37,7 @@ func NewServer(cfg config.Config, db *sql.DB, st *store.Store, funds *service.Fu
 		limiter:      security.NewLoginLimiter(5, 15*time.Minute),
 		aiKeys:       security.NewAIKeyCipher(cfg.AIConfigEncryptionKey),
 		aiClient:     providerai.NewClient(),
-		aiGeneration: newAIGenerationLimiter(8, time.Minute),
+		aiGeneration: newAIGenerationLimiter(),
 	}
 }
 
@@ -93,6 +93,7 @@ func (s *Server) Router() http.Handler {
 		protected.Get("/api/jobs/{id}", s.getJob)
 		protected.Group(func(admin chi.Router) {
 			admin.Use(requireAdmin)
+			admin.Get("/api/admin/logs", s.listAdminLogs)
 			admin.Get("/api/admin/users", s.listUsers)
 			admin.Post("/api/admin/users", s.createUser)
 			admin.Patch("/api/admin/users/{id}", s.updateUser)
@@ -110,6 +111,8 @@ func (s *Server) Router() http.Handler {
 			admin.Post("/api/admin/ai/providers/{id}/test", s.testAIProvider)
 			admin.Get("/api/admin/ai/blocked-terms", s.listAIBlockedTerms)
 			admin.Put("/api/admin/ai/blocked-terms", s.updateAIBlockedTerms)
+			admin.Get("/api/admin/ai/rate-limits", s.getAIRateLimits)
+			admin.Put("/api/admin/ai/rate-limits", s.updateAIRateLimits)
 		})
 	})
 	r.Handle("/*", s.staticHandler())
