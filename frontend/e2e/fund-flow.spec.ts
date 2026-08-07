@@ -20,6 +20,11 @@ test('search, confirm and inspect a fund', async ({ page }, testInfo) => {
   expect(box?.width).toBeGreaterThan(200)
   expect(box?.height).toBeGreaterThan(180)
   await page.screenshot({ path: testInfo.outputPath('fund-detail.png'), fullPage: true })
+
+  await page.goBack()
+  await expect(page).toHaveURL(/\/discover/)
+  await expect(page.getByLabel('名称、代码或拼音')).toHaveValue('990001')
+  await expect(page.getByText('演示成长混合').first()).toBeVisible()
 })
 
 test('compare four seeded funds', async ({ page }) => {

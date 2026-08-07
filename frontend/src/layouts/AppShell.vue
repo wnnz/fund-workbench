@@ -58,7 +58,13 @@ async function openSettings(){accountMenuOpen.value=false;await router.push('/se
     </aside>
 
 	    <main class="main-content">
-	      <ExplainSurface v-if="route.meta.aiEnabled"><RouterView /></ExplainSurface>
+	      <ExplainSurface v-if="route.meta.aiEnabled">
+	        <RouterView v-slot="{ Component }">
+	          <KeepAlive include="DiscoverView">
+	            <component :is="Component" />
+	          </KeepAlive>
+	        </RouterView>
+	      </ExplainSurface>
 	      <RouterView v-else />
 	    </main>
     <AIChatAssistant v-if="route.meta.aiEnabled" />
